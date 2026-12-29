@@ -61,25 +61,31 @@
           <text class="set-no">{{set.label}}</text>
           <view class="edit-input-wrap">
             <input
-              class="edit-input num"
+              class="edit-input num {{focusKey === set.kgKey ? 'edit-input-focus' : ''}}"
               type="digit"
               value="{{set.kg}}"
               data-ei="{{set.ei}}"
               data-si="{{set.si}}"
               data-field="kg"
+              data-fkey="{{set.kgKey}}"
               bindinput="onEditInput"
+              bindfocus="onEditFocus"
+              bindblur="onEditBlur"
             />
             <text class="edit-unit">kg</text>
           </view>
           <view class="edit-input-wrap">
             <input
-              class="edit-input num"
+              class="edit-input num {{focusKey === set.repsKey ? 'edit-input-focus' : ''}}"
               type="number"
               value="{{set.reps}}"
               data-ei="{{set.ei}}"
               data-si="{{set.si}}"
               data-field="reps"
+              data-fkey="{{set.repsKey}}"
               bindinput="onEditInput"
+              bindfocus="onEditFocus"
+              bindblur="onEditBlur"
             />
             <text class="edit-unit">次</text>
           </view>

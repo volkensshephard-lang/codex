@@ -6,6 +6,7 @@ const statsUtil = require('../../utils/stats');
 const draftUtil = require('../../utils/draft');
 const plans = require('../../utils/plans');
 const tabbar = require('../../utils/tabbar');
+const inputUtil = require('../../utils/input');
 
 const MAX_SETS_PER_EXERCISE = 30;
 const DEFAULT_REST_SEC = 90;
@@ -16,6 +17,7 @@ Page({
     planName: '',
     dateText: '',
     elapsedText: '00:00',
+    focusKey: '',
     showRestoreBar: false,
     exercises: [],
     doneSets: 0,
@@ -126,7 +128,9 @@ Page({
             label: '第' + (si + 1) + '组',
             kg: s.kg === null || s.kg === undefined ? '' : String(s.kg),
             reps: s.reps === null || s.reps === undefined ? '' : String(s.reps),
-            done: !!s.done
+            done: !!s.done,
+            kgKey: 'e' + ei + 's' + si + 'kg',
+            repsKey: 'e' + ei + 's' + si + 'reps'
           };
         })
       };
@@ -227,21 +231,17 @@ Page({
 
   // 输入框只接受合法字符并限制长度；返回替换后的值（bindinput 返回值会写回输入框）
   sanitizeInput: function (field, raw) {
-    let value = String(raw == null ? '' : raw);
-    if (field === 'kg') {
-      value = value.replace(/[^\d.]/g, '');
-      const firstDot = value.indexOf('.');
-      if (firstDot >= 0) {
-        value = value.slice(0, firstDot + 1) + value.slice(firstDot + 1).replace(/\./g, '');
-        value = value.slice(0, firstDot + 1) + value.slice(firstDot + 1, firstDot + 3);
-      }
-      const parts = value.split('.');
-      parts[0] = parts[0].slice(0, 4);
-      value = parts.length > 1 ? parts[0] + '.' + parts[1] : parts[0];
-    } else {
-      value = value.replace(/\D/g, '').slice(0, 3);
-    }
-    return value;
+    return inputUtil.sanitizeInput(field, raw);
+  },
+
+  // 聚焦态由页面记录（wxss 无 :focus 伪类），用于 2rpx 荧光绿描边（design §3.4）
+  onSetFocus: function (e) {
+    const key = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.fkey) || '';
+    if (key && key !== this.data.focusKey) this.setData({ focusKey: key });
+  },
+
+  onSetBlur: function () {
+    if (this.data.focusKey) this.setData({ focusKey: '' });
   },
 
   onSetInput: function (e) {

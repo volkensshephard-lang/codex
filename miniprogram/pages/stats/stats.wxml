@@ -97,5 +97,6 @@
         <view class="num body">{{item.volumeText}}</view>
       </view>
     </view>
+    <view wx:if="{{historyLimited}}" class="caption faint history-limit">仅显示最近 200 条记录，更早的记录暂不计入上方统计。</view>
   </block>
 </view>

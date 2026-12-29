@@ -110,3 +110,7 @@
   min-width: 0;
   margin-right: 16rpx;
 }
+
+.history-limit {
+  margin: 0 8rpx 24rpx;
+}

@@ -279,3 +279,98 @@ test('handleAction：分发全部动作并拒绝未知动作', async function ()
   await assert.rejects(svc.handleAction({ action: 'dropDatabase' }), { code: 'UNKNOWN_ACTION' });
   await assert.rejects(svc.handleAction(null), { code: 'UNKNOWN_ACTION' });
 });
+
+test('getDoc：读取异常抛 INTERNAL 而不是当作不存在（不覆盖已有记录与资料）', async function () {
+  const rawDb = createDb();
+  const svc = makeService(rawDb, 'openid_A');
+  const saved = await svc.saveWorkout(samplePayload('client_read_fail_1'));
+
+  let failReads = true;
+  const flakyDb = {
+    _store: rawDb._store,
+    collection: function (name) {
+      const col = rawDb.collection(name);
+      return {
+        doc: function (id) {
+          const d = col.doc(id);
+          return {
+            get: async function () {
+              if (failReads) {
+                const e = new Error('database request:fail timeout');
+                e.errCode = -501001;
+                throw e;
+              }
+              return d.get();
+            },
+            set: d.set,
+            update: d.update,
+            remove: d.remove
+          };
+        },
+        where: function (query) {
+          return col.where(query);
+        }
+      };
+    }
+  };
+  const svcFlaky = makeService(flakyDb, 'openid_A');
+
+  // 保存时读失败：报错而不是整条 set 覆盖已有记录（幂等保护不被绕过）
+  await assert.rejects(svcFlaky.saveWorkout(samplePayload('client_read_fail_1', {
+    exercises: [{ name: '硬拉', sets: [{ kg: 999, reps: 9, done: true }] }]
+  })), { code: 'INTERNAL' });
+  assert.equal(rawDb._store.workouts[saved.workout.id].volume, 1080);
+  assert.equal(rawDb._store.workouts[saved.workout.id].exercises[0].name, '杠铃深蹲');
+
+  // 查看 / 更新 / 删除：读失败是服务异常，不应误报 NOT_FOUND
+  await assert.rejects(svcFlaky.getWorkout(saved.workout.id), { code: 'INTERNAL' });
+  await assert.rejects(svcFlaky.updateWorkout({
+    id: saved.workout.id,
+    exercises: [{ name: '硬拉', sets: [{ kg: 80, reps: 5, done: true }] }]
+  }), { code: 'INTERNAL' });
+  await assert.rejects(svcFlaky.deleteWorkout({ id: saved.workout.id }), { code: 'INTERNAL' });
+  assert.equal(rawDb._store.workouts[saved.workout.id].volume, 1080);
+
+  // 资料：读失败不能用默认值 + 补丁覆盖已有资料
+  const created = await svc.updateProfile({ goal: '减脂', restSec: 120 });
+  await assert.rejects(svcFlaky.updateProfile({ goal: '增肌' }), { code: 'INTERNAL' });
+  assert.equal(rawDb._store.users.openid_A.goal, '减脂');
+  assert.equal(rawDb._store.users.openid_A.restSec, 120);
+  assert.ok(created.profile);
+
+  // 读取恢复后同一 clientId 重试：命中已有记录，duplicate 且不覆盖
+  failReads = false;
+  const retry = await svcFlaky.saveWorkout(samplePayload('client_read_fail_1', {
+    exercises: [{ name: '硬拉', sets: [{ kg: 999, reps: 9, done: true }] }]
+  }));
+  assert.equal(retry.duplicate, true);
+  assert.equal(retry.workout.volume, 1080);
+  assert.equal(retry.workout.exercises[0].name, '杠铃深蹲');
+
+  // 真正不存在（errCode -1 / document not exists）仍按 null 处理
+  await assert.rejects(svcFlaky.getWorkout('w_openid_A_missing_doc'), { code: 'NOT_FOUND' });
+  assert.deepEqual(await svcFlaky.getProfile(), { profile: created.profile });
+});
+
+test('getDoc：集合不存在等错误不被误判为文档不存在', async function () {
+  const brokenDb = {
+    collection: function () {
+      return {
+        doc: function () {
+          return {
+            get: async function () {
+              const e = new Error('document.get:fail -502005 database collection not exists');
+              e.errCode = -502005;
+              throw e;
+            },
+            set: async function () {
+              throw new Error('set 不应被调用');
+            }
+          };
+        }
+      };
+    }
+  };
+  const svc = makeService(brokenDb, 'openid_A');
+  await assert.rejects(svc.saveWorkout(samplePayload('client_col_missing')), { code: 'INTERNAL' });
+});

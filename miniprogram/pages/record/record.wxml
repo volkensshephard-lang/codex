@@ -67,7 +67,7 @@
         <view class="set-no">{{set.label}}</view>
         <view class="set-field">
           <input
-            class="set-input num"
+            class="set-input num {{focusKey === set.kgKey ? 'set-input-focus' : ''}}"
             type="digit"
             value="{{set.kg}}"
             placeholder="0"
@@ -75,14 +75,17 @@
             data-ei="{{ei}}"
             data-si="{{si}}"
             data-field="kg"
+            data-fkey="{{set.kgKey}}"
             bindinput="onSetInput"
+            bindfocus="onSetFocus"
+            bindblur="onSetBlur"
             confirm-type="done"
           />
           <text class="set-unit">kg</text>
         </view>
         <view class="set-field">
           <input
-            class="set-input num"
+            class="set-input num {{focusKey === set.repsKey ? 'set-input-focus' : ''}}"
             type="number"
             value="{{set.reps}}"
             placeholder="次"
@@ -90,7 +93,10 @@
             data-ei="{{ei}}"
             data-si="{{si}}"
             data-field="reps"
+            data-fkey="{{set.repsKey}}"
             bindinput="onSetInput"
+            bindfocus="onSetFocus"
+            bindblur="onSetBlur"
             confirm-type="done"
           />
           <text class="set-unit">次</text>

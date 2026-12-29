@@ -222,3 +222,47 @@ test('历史详情：作为首个页面打开时删除后回到统计页', async
   assert.equal(ctx.mock.calls.navigateBack, 0);
   assert.deepEqual(ctx.mock.calls.switchTabs, ['/pages/stats/stats']);
 });
+
+test('历史详情编辑：输入即时清洗（与记录页同一规则）并维护聚焦态', async function () {
+  const ctx = createDetail();
+  ctx.page.onShow();
+  await harness.flushPromises();
+  ctx.page.onStartEdit();
+
+  const editEvent = function (ei, si, field, value) {
+    return { currentTarget: { dataset: { ei: ei, si: si, field: field } }, detail: { value: value } };
+  };
+  // 非法字符即时剔除、小数点与位数受限
+  assert.equal(ctx.page.onEditInput(editEvent(0, 0, 'kg', '7a0..555')), '70.55');
+  assert.equal(ctx.page.onEditInput(editEvent(0, 0, 'reps', '1x2y345')), '123');
+  assert.equal(ctx.page.onEditInput(editEvent(0, 0, 'reps', '8')), '8');
+  assert.equal(ctx.page.onEditInput(editEvent(0, 0, 'other', '9')), '');
+  assert.equal(ctx.page.data.editExercises[0].sets[0].kg, '70.55');
+  assert.equal(ctx.page.data.editExercises[0].sets[0].reps, '8');
+
+  // 保存时按数值提交
+  const calls = [];
+  api.updateWorkout = function (id, exercises) {
+    calls.push({ id: id, exercises: harness.clone(exercises) });
+    return Promise.resolve({ data: { workout: sampleWorkout() }, error: null });
+  };
+  ctx.page.onSaveEdit();
+  await harness.flushPromises();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].exercises[0].sets[0], { kg: 70.55, reps: 8, done: true });
+
+  // 聚焦态：editExercises 带唯一键，focus/blur 切换焦点键
+  ctx.page.onStartEdit();
+  assert.equal(ctx.page.data.editExercises[0].sets[0].kgKey, 'e0s0kg');
+  assert.equal(ctx.page.data.editExercises[0].sets[0].repsKey, 'e0s0reps');
+  ctx.page.onEditFocus({ currentTarget: { dataset: { fkey: 'e0s0kg' } } });
+  assert.equal(ctx.page.data.focusKey, 'e0s0kg');
+  ctx.page.onEditFocus({ currentTarget: { dataset: { fkey: 'e0s1reps' } } });
+  assert.equal(ctx.page.data.focusKey, 'e0s1reps');
+  ctx.page.onEditBlur();
+  assert.equal(ctx.page.data.focusKey, '');
+  ctx.page.onEditFocus({ currentTarget: { dataset: {} } });
+  assert.equal(ctx.page.data.focusKey, '');
+  ctx.page.onCancelEdit();
+  assert.equal(ctx.page.data.focusKey, '');
+});

@@ -1,17 +1,17 @@
 # 测试记录
 
-- 日期：2026-12-29
-- 分支：`feature/implementation`（基于 `main` / `feature/design-review` 的 `d99c978`）
+- 日期：2026-12-29（第一版实现 + 同日 Muse 第二阶段走查修复后复跑）
+- 分支：`feature/implementation`（第一版提交 `6dd6c27`，走查修复提交见 PR #2 后续 commit）
 - 环境：Windows（Git Bash）、Node.js **v22.23.4**、npm 10.9.9；**本机未安装微信开发者工具**，无可用真实 AppID、云环境与测试账号。
-- 测试范围：Node 环境下的自动化测试（云函数校验与业务逻辑、统计与格式化工具、草稿工具、记录页/首页/历史详情页的页面逻辑）以及工程静态检查。
+- 测试范围：Node 环境下的自动化测试（云函数校验与业务逻辑、统计与格式化工具、草稿与输入清洗工具、七个页面的页面逻辑）以及工程静态检查。
 - **未执行**：微信开发者工具编译、模拟器渲染、真机运行、真实微信登录、真实云数据库与云函数联调。本记录不把 Node 测试当作真机结果。
 
 ## 1. 结论摘要
 
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
-| 工程静态检查 | `npm run check` | 通过：0 错误，0 警告（`{"json":17,"wxml":11,"wxss":12,"js":33,"components":9,"pages":7}`） |
-| 自动化测试 | `npm test` | 7 个测试文件、**67 个用例全部通过**，0 失败，耗时约 1.05s |
+| 工程静态检查 | `npm run check` | 通过：0 错误，0 警告（`{"json":17,"wxml":11,"wxss":12,"js":40,"components":9,"pages":7}`） |
+| 自动化测试 | `npm test` | 13 个测试文件、**103 个用例全部通过**，0 失败，耗时约 1.1s |
 | 一键校验 | `npm run verify` | 通过（静态检查 + 全部测试） |
 
 ## 2. 复现方式
@@ -28,7 +28,7 @@ npm run verify
 静态检查实际输出（补齐文档后）：
 
 ```text
-静态检查统计: {"json":17,"wxml":11,"wxss":12,"js":33,"components":9,"pages":7}
+静态检查统计: {"json":17,"wxml":11,"wxss":12,"js":40,"components":9,"pages":7}
 
 静态检查通过：0 错误，0 警告。
 ```
@@ -36,10 +36,10 @@ npm run verify
 测试实际输出末尾：
 
 ```text
-1..67
-# tests 67
+1..103
+# tests 103
 # suites 0
-# pass 67
+# pass 103
 # fail 0
 # cancelled 0
 # skipped 0
@@ -51,13 +51,19 @@ npm run verify
 | 测试文件 | 用例数 | 通过 |
 | --- | --- | --- |
 | `tests/validate.test.js` | 12 | 12 |
-| `tests/service.test.js` | 9 | 9 |
+| `tests/service.test.js` | 11 | 11 |
 | `tests/stats-format.test.js` | 13 | 13 |
 | `tests/draft.test.js` | 5 | 5 |
-| `tests/record-page.test.js` | 17 | 17 |
+| `tests/input.test.js` | 2 | 2 |
+| `tests/record-page.test.js` | 18 | 18 |
 | `tests/home-page.test.js` | 5 | 5 |
-| `tests/history-detail-page.test.js` | 6 | 6 |
-| 合计 | **67** | **67** |
+| `tests/history-detail-page.test.js` | 7 | 7 |
+| `tests/plan-page.test.js` | 6 | 6 |
+| `tests/stats-page.test.js` | 7 | 7 |
+| `tests/me-page.test.js` | 7 | 7 |
+| `tests/onboarding-page.test.js` | 5 | 5 |
+| `tests/ui-review-fixes.test.js` | 5 | 5 |
+| 合计 | **103** | **103** |
 
 ## 3. 自动化测试覆盖明细
 
@@ -76,6 +82,7 @@ npm run verify
 - `saveWorkout`：服务端写入 `owner = openid`，忽略客户端传入的 `owner` / `openid` / `_openid` / `_id` / `volume` / `doneSets`（均以服务端计算结果为准）；`_id = w_<openid>_<clientId>`；同 `clientId` 重复提交（含不同内容的第 2 次、第 3 次）返回 `duplicate: true` 且只保留 1 条原记录；非法载荷不写入任何文档。
 - 身份隔离：两个用户同 `clientId` 生成不同文档；`listWorkouts` 只返回本人记录且按 `startedAt` 倒序；跨用户 `getWorkout` / `updateWorkout` / `deleteWorkout` 全部返回 `NOT_FOUND` 且原记录未被修改；`deleteAllWorkouts` 只删本人记录。
 - `updateWorkout`：重算 `doneSets` / `setCount` / `volume` 与 `updatedAt`，保留 `planId` / `startedAt` 等原字段；至少保留 1 组已完成；非法 id 与不存在 id 的错误码正确。
+- `getDoc` 读错误区分（review P1-2）：模拟读取抛超时异常时，`saveWorkout` / `getWorkout` / `updateWorkout` / `deleteWorkout` / `updateProfile` 均抛 `INTERNAL`；已有记录与已有资料不被覆盖；读取恢复后同 `clientId` 重试命中 `duplicate: true`；真正不存在（mock 的 `document not exists`）仍按 `null` 返回 `NOT_FOUND` / `profile: null`；集合不存在错误（`collection not exists`）不被误判为文档不存在。
 - `handleAction`：8 个动作分发与 `UNKNOWN_ACTION`。
 
 ### 3.3 `tests/stats-format.test.js`（`miniprogram/utils/format.js` 与 `miniprogram/utils/stats.js`）
@@ -112,6 +119,7 @@ npm run verify
 - 保存前本地校验：0 组完成提示「至少完成一组再保存」；已完成组缺重量提示且不提交。
 - 结束本次训练：二次确认后保存草稿回首页；重新进入恢复全部输入与汇总。
 - 动作说明抽屉：动作名与提示原文；`onHide` 重新落盘草稿并停止计时。
+- 输入框聚焦态（review P2-1）：每个输入框生成唯一 `kgKey`/`repsKey`；`onSetFocus` 记录当前焦点键、切换焦点更新、`onSetBlur` 清除、空事件不报错。
 
 ### 3.6 `tests/home-page.test.js`（首页 `miniprogram/pages/home/home.*`）
 
@@ -128,17 +136,65 @@ npm run verify
 - 编辑：进入编辑态；取消不提交；保存提交数值型 `kg`/`reps` 载荷（空值 `null`），成功后退出编辑、刷新展示与训练量、toast「已修改，统计已更新」。
 - 编辑保存失败：保留编辑态、`saving=false`、toast 错误。
 - 删除：需确认；取消不删除；确认后调用 `deleteWorkout`、toast「已删除，统计已更新」、返回上一页；若本页是栈底页面则回到统计页。
+- 编辑输入即时清洗与聚焦态（review P2-4、P2-1）：`7a0..555` → `70.55`、`1x2y345` → `123`、未知字段返回空串；清洗后的值写入编辑模型并按数值提交（`70.55`、`8`）；`editExercises` 带 `kgKey`/`repsKey`，`onEditFocus`/`onEditBlur` 维护 `focusKey`，取消编辑清空。
+
+### 3.8 `tests/input.test.js`（`miniprogram/utils/input.js`）
+
+- `sanitizeInput('kg', …)`：只保留数字与一个小数点，整数最多 4 位、小数最多 2 位；去多样例（`60.567` → `60.56`、`60..5` → `60.5`、`60kg` → `60`）；`null`/`undefined` 返回空串。
+- `sanitizeInput('reps', …)`：只保留数字并限制 3 位；负数符号被剔除（`-5` → `5`）；未知字段与空字段返回空串。
+
+### 3.9 `tests/plan-page.test.js`（训练计划页 `miniprogram/pages/plan/plan.*`）
+
+- 未完成引导（`profile` 为空）→ `reLaunch` 首次引导页。
+- 按目标加载计划：goal 增肌显示 p1/p2；p1 为当前计划（`isCurrent: true`）、动作数 4、预览文本、展开字段、动作清单；p2 非当前、动作数 3。
+- 切换目标筛选（减脂 → 仅 p3）；展开/收起动作；动作说明抽屉（名称 + 提示）与无效索引不弹抽屉；切换目标后展开状态重置。
+- 「使用此计划」：先弹确认（标题含计划名、正文含「历史训练记录会保留」）；取消不调用接口；确认只提交 `{ currentPlanId }`，成功后当前计划标记转移、toast「已切换到「…」」；失败/请求中场景：防重复提交（`switching` 守卫仅 1 次调用）、失败保留原计划并提示、关闭确认框。
+
+### 3.10 `tests/stats-page.test.js`（进度统计页 `miniprogram/pages/stats/stats.*`）
+
+- 加载后渲染：概览三格数值与 `formatNumber` 一致（对照 `buildOverview` 计算）；7 天 7 柱；摘要「近 7 天训练 2 次，总训练量 2,400 kg」；历史行日期/计划名/「组数 · 时长」/训练量；`historyLimited=false`；点历史跳详情。
+- 切近 30 天：6 柱、摘要「近 30 天训练 2 次，总训练量 2,400 kg」；重复点同范围无副作用。
+- 无记录：`history=[]`、`bars=[]`、`historyLimited=false`；「去开始第一次训练」`switchTab` 到计划页。
+- 所选范围无数据（40 天前记录）：`trendEmpty=true`、摘要为 0、概览与历史保留；切 30 天仍为空态。
+- 统计同步：每次 `onShow` 重新拉取；模拟删除一条 / 修改训练量后 `history` 行与摘要同步变化。
+- 加载失败错误态 → 重试恢复。
+- 200 条上限提示：200 条时 `historyLimited=true`，199 条时为 `false`。
+- 连续 `onShow` 竞态：只采纳最后一次请求，较早响应晚到不覆盖新结果（修复后回归）。
+
+### 3.11 `tests/me-page.test.js`（个人中心 `miniprogram/pages/me/me.*`）
+
+- 资料摘要：目标、器械（`健身房 / 哑铃`）、休息时长（`90 秒`）、当前计划（`增肌入门 · 三分化`）、版本号。
+- 无器械 → 「未设置」、无计划 → 「未选择」；未引导 → `reLaunch` 引导页。
+- 设置持久化：目标单选（选项与当前选中）；器械多选（空选 toast「至少选择一项器械条件」不关闭抽屉；多选保存并刷新 `gearText`）；休息时长单选（60/90/120，保存后 `120 秒`）；每次只提交对应字段；成功后关闭抽屉并 toast「已保存」。
+- 保存失败：提示错误、界面保持原值、抽屉不关闭。
+- 删除全部：一次确认 → 二次确认（WXML 中第二步 `require-input` + `input-token="删除"`，由 `confirm-dialog` 输入匹配后才触发 `confirm`）；取消不清除；`onConfirmWipe2` 期间 `wiping` 防重复；成功 toast「全部记录已删除」；失败 toast 并复位。
+- 数据用途说明抽屉、去计划页、加载失败重试。
+
+### 3.12 `tests/onboarding-page.test.js`（首次引导 `miniprogram/pages/onboarding/onboarding.*`）
+
+- 已引导用户：`onLoad` 后直接 `switchTab` 首页，停留第一步。
+- 未引导：读取并预选已有目标；第一步「知道了」进入第二步；选择目标后提交 `{ goal, onboarded: true }`，成功后跳计划页。
+- 未选目标提交：toast「先选择一个训练目标」，不调用云函数。
+- 提交期间防重复（`submitting` 守卫仅 1 次调用）；失败 toast 并停留第二步、复位 `submitting`。
+- 读取资料失败静默忽略，不影响引导流程。
+
+### 3.13 `tests/ui-review-fixes.test.js`（Muse 走查 P1/P2 界面回归断言，读取源文件）
+
+- P1-1：`plan.wxml` 使用 `plan-card-sel` 且 `plan.wxss` 定义含 `#9BE816` 的描边。
+- P2-1：记录页与历史详情输入框具备 `set-input-focus` / `edit-input-focus`、`bindfocus`/`bindblur` 绑定，WXSS 定义 `2rpx solid #9BE816`。
+- P2-2：平板支撑目标含「次数填秒数」、提示含秒数，`parseTargetSets` 仍解析为 3 组。
+- P2-3：统计页 WXML/JS 含 200 条上限提示与 `history.length >= 200` 判断。
 
 ## 4. 验收场景对照
 
 | 验收场景（`docs/product.md`） | 自动化证据 | 状态 |
 | --- | --- | --- |
-| 新用户选计划、完成训练、查看历史，重新进入后数据仍存在 | `service.test.js`（资料、保存、列表、幂等）；`record-page.test.js`（填写→保存→跳统计）；`home-page.test.js`（今日安排/近期记录）；`history-detail-page.test.js`（详情核对） | 逻辑层已验证；**真机 + 真实云端持久化待验证** |
+| 新用户选计划、完成训练、查看历史，重新进入后数据仍存在 | `onboarding-page.test.js`（引导→计划）；`plan-page.test.js`（用计划确认与持久化）；`service.test.js`（资料、保存、列表、幂等）；`record-page.test.js`（填写→保存→跳统计）；`home-page.test.js`、`stats-page.test.js`（今日安排/近期记录/统计）；`history-detail-page.test.js`（详情核对） | 逻辑层已验证；**真机 + 真实云端持久化待验证** |
 | 中途退出后恢复草稿 | `record-page.test.js`（onHide 落盘、结束保存草稿、再次进入恢复输入与汇总、放弃确认）；`home-page.test.js`（继续训练/放弃） | 逻辑层已验证；**真机本地存储与页面切换待验证** |
-| 网络失败后重试不会重复创建记录 | `record-page.test.js`（失败保留输入、重试同一 `clientId`）；`service.test.js`（同 `clientId` 重复提交 `duplicate:true` 仅 1 条文档） | 逻辑层已验证；**真实云函数超时/重试待验证** |
-| 修改或删除一条历史记录后，统计正确更新 | `service.test.js`（`updateWorkout` 重算、`deleteWorkout`）；`stats-format.test.js`（概览/趋势重算）；`history-detail-page.test.js`（编辑/删除交互） | 逻辑层已验证；**统计页与详情页联动 UI 待真机走查** |
+| 网络失败后重试不会重复创建记录 | `record-page.test.js`（失败保留输入、重试同一 `clientId`）；`service.test.js`（同 `clientId` 重复提交 `duplicate:true` 仅 1 条文档；读失败不覆盖） | 逻辑层已验证；**真实云函数超时/重试待验证** |
+| 修改或删除一条历史记录后，统计正确更新 | `service.test.js`（`updateWorkout` 重算、`deleteWorkout`）；`stats-format.test.js`（概览/趋势重算）；`history-detail-page.test.js`（编辑/删除交互）；`stats-page.test.js`（重进同步与请求竞态） | 逻辑层已验证；**统计页与详情页联动 UI 待真机走查** |
 | 两个测试用户无法读取或修改彼此的训练记录 | `service.test.js` 身份隔离用例（跨用户 get/update/delete 均 `NOT_FOUND`、`deleteAll` 仅删本人）；`database/collections.json` 客户端直连全拒绝 | 业务逻辑与规则已配置；**真实微信登录与云数据库权限待真机验证** |
-| 无计划、无历史及请求失败时均有清晰的下一步操作 | `home-page.test.js`（无计划/错误重试/未引导跳转）；记录页空状态用例；`buildTrend` 空数据用例；静态检查确认各页 wxml 状态分支与事件绑定完整 | 部分状态有页面逻辑测试；**页面渲染视觉与其余页面（计划/统计/我的）三态待真机走查** |
+| 无计划、无历史及请求失败时均有清晰的下一步操作 | `home-page.test.js`、`plan-page.test.js`、`stats-page.test.js`、`me-page.test.js`、`history-detail-page.test.js`、`onboarding-page.test.js`、记录页空状态用例；`buildTrend` 空数据用例；静态检查确认各页 WXML 状态分支完整 | 七页状态分支均有页面逻辑测试；**页面渲染视觉待真机走查** |
 
 ## 5. 测试过程中发现并修复的问题
 
@@ -147,6 +203,8 @@ npm run verify
 3. **统计页缺少「所选范围无数据」局部空状态**：对照 `design/README.md` §4.4-5 补充 `trendEmpty` 状态与局部空状态视图；已有记录但近 7/30 天无数据时仍显示概览与历史。
 4. **测试命令在 Windows + Node 22 下失败**：`node --test tests/` 被解析为模块路径；`package.json` 的 `test` / `verify` 改为 `node --test "tests/*.test.js"`。
 5. **测试用例自身修正**：草稿存储异常用例原先只替换 `getStorageSync`，未覆盖 `setStorageSync`/`removeStorageSync`，已补全 mock；历史详情用例对 `durationMin` 字段的断言改为页面实际提供的 `metaText`。
+6. **统计页请求竞态（编写页面测试时发现）**：连续 `onShow` 时旧请求晚到会覆盖新结果，已通过 `loadSeq` 请求序号丢弃过期响应，并补页面测试。
+7. **Muse 走查修复（详见 §7）**：P1-1 计划卡描边、P1-2 `getDoc` 吞读错误、P2-1 输入聚焦描边、P2-2 平板支撑文案、P2-3 200 条上限提示、P2-4 历史编辑输入清洗、P2-6 补齐计划/统计/个人中心/引导页页面测试。
 
 ## 6. 未执行 / 需真机或开发者工具验证的清单
 
@@ -157,9 +215,25 @@ npm run verify
 - 云函数 `workoutService` 的真实部署（`wx-server-sdk` 安装、`cloud.init`、`DYNAMIC_CURRENT_ENV`）、`wx.cloud.callFunction` 真实调用与错误映射。
 - 微信登录身份：真实 `OPENID` 获取；两个微信账号之间的数据隔离端到端验证；控制台安全规则（`read:false/write:false`）是否阻止客户端直连。
 - 真实云数据库的 `where + orderBy + limit` 复合索引需求与创建索引后的表现。
-- 数字键盘（`type="digit"` / `type="number"`）、输入框内光标与居中、完成组勾选、组间倒计时在前后台切换时的真实走时、`wx.vibrateShort` 表现。
+- 数字键盘（`type="digit"` / `type="number"`）、输入框内光标与居中、完成组勾选、输入聚焦/失焦时 2rpx 荧光绿描边的实际渲染与是否影响输入、组间倒计时在前后台切换时的真实走时、`wx.vibrateShort` 表现。
 - 页面返回/切换时 `onShow`/`onHide` 生命周期顺序（尤其草稿恢复条与 `backgroundResume` 标记）。
-- 计划页「使用此计划」、首次引导、个人中心各设置项、删除全部记录双重确认的页面级交互（仅做了云函数层校验与静态检查，未写页面级自动化测试）。
-- 设计走查：五页视觉与 `design/prototype.html` 对齐、对比度、字体层级与触控区，待 Muse 按 `docs/review.md` 验收。
+- 计划页「使用此计划」、首次引导、个人中心各设置项、删除全部记录双重确认的**真机交互与视觉**（页面逻辑已有自动化测试，见 §3.9–§3.12；但抽屉/弹窗、require-input 输入校验组件行为、真机生命周期未验证）。
+- 设计走查：五页视觉与 `design/prototype.html` 对齐、对比度、字体层级与触控区，以及当前计划卡 2rpx 荧光绿描边；待 Muse 复验（`docs/review.md`）。
+- 真机云环境：`getDoc` 读失败的真实错误码/文案是否被正确识别为「文档不存在」或 `INTERNAL`（当前仅用 mock 覆盖，真实 `wx-server-sdk` 的错误结构与文案需部署后核对）。
 
 真机手工验证步骤见 `docs/setup.md` §9。
+
+## 7. Muse 第二阶段走查问题修复对照（PR #2）
+
+| 编号 | 问题 | 处理 | 证据 |
+| --- | --- | --- | --- |
+| P1-1 | 当前计划卡选中描边缺失 | `plan.wxss` 补 `.plan-card-sel { border: 2rpx solid #9BE816; }` | `plan-page.test.js`、`ui-review-fixes.test.js` |
+| P1-2 | 云函数 `getDoc` 吞掉全部读错误 | 仅当错误文案/码明确为「文档不存在」返回 `null`，其他异常抛 `INTERNAL`；集合不存在不误判 | `service.test.js` 两条 getDoc 读失败用例 |
+| P2-1 | 输入框聚焦描边缺失 | 记录页与历史详情用 `bindfocus`/`bindblur` + `focusKey` 切换 2rpx `#9BE816` 描边（未使用未经确认的原生属性） | `record-page.test.js`、`history-detail-page.test.js`、`ui-review-fixes.test.js` |
+| P2-2 | 平板支撑计时动作用「次数」语义含混 | 目标改为「3 组 × 30 秒（次数填秒数）」，提示补充说明；组数解析仍为 3 | `ui-review-fixes.test.js`、`draft.test.js` |
+| P2-3 | 统计/历史静默截断 200 条 | 历史列表底部在满 200 条时提示「仅显示最近 200 条记录…」 | `stats-page.test.js`（200/199 条）、`ui-review-fixes.test.js` |
+| P2-4 | 历史详情编辑输入无前端过滤 | 抽出 `utils/input.js`，记录页与历史详情共用即时清洗 | `input.test.js`、`history-detail-page.test.js` |
+| P2-5 | 趋势图 0 值柱保留 6rpx 基线 | **保留**并在 `docs/setup.md` §8 说明，等设计确认是否接受 | — |
+| P2-6 | 计划/统计/个人中心/引导页缺页面级测试 | 新增 4 个页面测试文件（25 个用例） | `plan-page.test.js`、`stats-page.test.js`、`me-page.test.js`、`onboarding-page.test.js` |
+| 额外 | 统计页连续 `onShow` 请求竞态 | `stats.load()` 加请求序号，丢弃过期响应 | `stats-page.test.js` 竞态用例 |
+| 真机清单 | `review.md` §6 共 10 项 | 当前环境仍无开发者工具/真机/云环境，**未执行**，待项目负责人按 `docs/setup.md` §9 逐项回填 | `docs/testing.md` §6 |

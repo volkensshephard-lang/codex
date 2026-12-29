@@ -18,7 +18,8 @@ Page({
     bars: [],
     summaryText: '',
     trendEmpty: false,
-    history: []
+    history: [],
+    historyLimited: false
   },
 
   onShow: function () {
@@ -28,8 +29,12 @@ Page({
 
   load: function () {
     const that = this;
+    // 请求序号：连续 onShow（如在历史详情删改后返回）时只采纳最后一次请求的结果，避免旧响应覆盖新数据
+    const seq = (this.loadSeq || 0) + 1;
+    this.loadSeq = seq;
     this.setData({ status: 'loading', errorMsg: '' });
     api.listWorkouts().then(function (res) {
+      if (seq !== that.loadSeq) return;
       if (res.error) {
         that.setData({ status: 'error', errorMsg: res.error.message || '加载失败，请重试' });
         return;
@@ -49,7 +54,8 @@ Page({
         bars: [],
         summaryText: '',
         trendEmpty: false,
-        history: []
+        history: [],
+        historyLimited: false
       });
       return;
     }
@@ -68,7 +74,9 @@ Page({
       bars: trend.bars,
       summaryText: trend.summaryText,
       trendEmpty: trend.totalCount === 0,
-      history: history
+      history: history,
+      // 云函数一次最多返回最近 200 条；达到上限时明确告知，避免误以为统计覆盖全部历史
+      historyLimited: history.length >= 200
     });
   },
 

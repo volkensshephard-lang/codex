@@ -29,6 +29,11 @@
   margin-top: 8rpx;
 }
 
+/* 当前计划卡：荧光绿 2rpx 描边（design §2.5 / §4.2 必须项；同时保留「当前计划」标签，选中态不只靠颜色） */
+.plan-card-sel {
+  border: 2rpx solid #9BE816;
+}
+
 .plan-safety {
   margin-top: 8rpx;
 }

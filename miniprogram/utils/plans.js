@@ -52,7 +52,7 @@ const PLANS = [
     exercises: [
       { name: '徒手深蹲', target: '3 组 × 15 次', tip: '臀部向后坐，像坐椅子一样，膝盖不要内扣。', bodyweight: true },
       { name: '靠墙俯卧撑', target: '3 组 × 12 次', tip: '双手撑墙与肩同高，身体保持直线，缓慢屈肘靠近墙面。', bodyweight: true },
-      { name: '平板支撑', target: '3 组 × 30 秒', tip: '肘部在肩正下方，收紧腹部和臀部，不要塌腰或撅臀。', bodyweight: true }
+      { name: '平板支撑', target: '3 组 × 30 秒（次数填秒数）', tip: '肘部在肩正下方，收紧腹部和臀部，不要塌腰或撅臀；记录时「次数」一列填写实际支撑秒数。', bodyweight: true }
     ]
   }
 ];

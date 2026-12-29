@@ -2,6 +2,7 @@
 
 const api = require('../../utils/api');
 const format = require('../../utils/format');
+const inputUtil = require('../../utils/input');
 
 Page({
   data: {
@@ -10,6 +11,7 @@ Page({
     workout: null,
     editing: false,
     editExercises: [],
+    focusKey: '',
     saving: false,
     showDelete: false,
     deleteBody: ''
@@ -107,26 +109,43 @@ Page({
             label: '第' + (si + 1) + '组',
             kg: s.kg,
             reps: s.reps,
-            done: s.done
+            done: s.done,
+            kgKey: 'e' + ei + 's' + si + 'kg',
+            repsKey: 'e' + ei + 's' + si + 'reps'
           };
         })
       };
     });
-    this.setData({ editing: true, editExercises: view });
+    this.setData({ editing: true, editExercises: view, focusKey: '' });
   },
 
+  // 与记录页共用清洗规则：非法字符即时剔除，返回值写回输入框
   onEditInput: function (e) {
     const ei = Number(e.currentTarget.dataset.ei);
     const si = Number(e.currentTarget.dataset.si);
     const field = e.currentTarget.dataset.field;
     const ex = this.editModel && this.editModel[ei];
-    if (!ex || !ex.sets[si]) return;
-    ex.sets[si][field] = e.detail.value;
+    if (!ex || !ex.sets[si]) return '';
+    if (field !== 'kg' && field !== 'reps') return '';
+    const value = inputUtil.sanitizeInput(field, e.detail.value);
+    ex.sets[si][field] = value;
+    const viewEx = this.data.editExercises[ei];
+    if (viewEx && viewEx.sets[si]) viewEx.sets[si][field] = value;
+    return value;
+  },
+
+  onEditFocus: function (e) {
+    const key = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.fkey) || '';
+    if (key && key !== this.data.focusKey) this.setData({ focusKey: key });
+  },
+
+  onEditBlur: function () {
+    if (this.data.focusKey) this.setData({ focusKey: '' });
   },
 
   onCancelEdit: function () {
     this.editModel = null;
-    this.setData({ editing: false, editExercises: [] });
+    this.setData({ editing: false, editExercises: [], focusKey: '' });
   },
 
   onSaveEdit: function () {
@@ -157,7 +176,7 @@ Page({
       }
       that.workout = res.data.workout;
       that.editModel = null;
-      that.setData({ editing: false, editExercises: [] });
+      that.setData({ editing: false, editExercises: [], focusKey: '' });
       that.applyWorkout();
       wx.showToast({ title: '已修改，统计已更新', icon: 'none' });
     });

@@ -490,3 +490,24 @@ test('onHide / onUnload 保存草稿并停止计时', async function () {
   assert.equal(ctx.mock.storage[STORAGE_KEY].exercises[0].sets[0].kg, '80');
   assert.equal(ctx.page.tickTimer, undefined);
 });
+
+test('输入框聚焦态：记录当前输入框并在失焦时清除（2rpx 荧光绿描边）', async function () {
+  const ctx = createPage(makeDraft('p1'), { fresh: true });
+  ctx.page.onShow();
+  await harness.flushPromises();
+
+  const kgKey = ctx.page.data.exercises[0].sets[0].kgKey;
+  const repsKey = ctx.page.data.exercises[0].sets[0].repsKey;
+  assert.equal(kgKey, 'e0s0kg');
+  assert.equal(repsKey, 'e0s0reps');
+  assert.equal(ctx.page.data.exercises[1].sets[2].kgKey, 'e1s2kg');
+
+  ctx.page.onSetFocus({ currentTarget: { dataset: { fkey: kgKey } } });
+  assert.equal(ctx.page.data.focusKey, 'e0s0kg');
+  ctx.page.onSetFocus({ currentTarget: { dataset: { fkey: repsKey } } });
+  assert.equal(ctx.page.data.focusKey, 'e0s0reps');
+  ctx.page.onSetBlur();
+  assert.equal(ctx.page.data.focusKey, '');
+  ctx.page.onSetFocus({ currentTarget: { dataset: {} } });
+  assert.equal(ctx.page.data.focusKey, '');
+});

@@ -19,6 +19,17 @@ const PROFILE_DEFAULTS = {
   onboarded: false
 };
 
+// 云数据库 doc().get() 读取不存在的文档时会抛异常（errCode -1 / 文案含 does not exist / not exist）。
+// 只有这种情况返回 null；超时、权限、网络等其他错误必须向上抛出，交给客户端重试。
+function isDocNotFound(err) {
+  if (!err) return false;
+  const code = err.errCode !== undefined ? err.errCode : err.code;
+  const msg = String(err.errMsg || err.message || '');
+  if (code === 'DOCUMENT_NOT_FOUND' || code === 'DATABASE_DOCUMENT_NOT_EXIST') return true;
+  if (/collection.*not\s*exist/i.test(msg)) return false;
+  return /document.*(does not exist|not\s*exist)/i.test(msg);
+}
+
 // 训练记录使用确定性 _id（openid + clientId），重复提交落到同一文档，天然幂等
 function workoutDocId(openid, clientId) {
   return 'w_' + openid + '_' + clientId;
@@ -62,12 +73,14 @@ function createWorkoutService(options) {
   if (!db) throw new Error('createWorkoutService requires db');
   if (!openid) throw appError('UNAUTHENTICATED', '未获取到微信身份，请在小程序内重试');
 
+  // 只把「文档不存在」当作 null；其余读取异常一律抛出，避免把服务故障误判为不存在后覆盖已有数据
   async function getDoc(collection, id) {
     try {
       const res = await db.collection(collection).doc(id).get();
       return res && res.data ? res.data : null;
     } catch (e) {
-      return null;
+      if (isDocNotFound(e)) return null;
+      throw appError('INTERNAL', '数据读取失败，请稍后重试');
     }
   }
 

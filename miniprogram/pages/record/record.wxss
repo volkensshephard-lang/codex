@@ -143,6 +143,11 @@
   box-sizing: border-box;
 }
 
+/* 聚焦描边（design §3.4：2rpx --accent；输入框已有 box-sizing:border-box，不引起布局抖动） */
+.set-input-focus {
+  border: 2rpx solid #9BE816;
+}
+
 .set-ph {
   color: #8A968A;
 }

@@ -62,6 +62,11 @@
   box-sizing: border-box;
 }
 
+/* 聚焦描边（design §3.4：2rpx --accent） */
+.edit-input-focus {
+  border: 2rpx solid #9BE816;
+}
+
 .edit-unit {
   position: absolute;
   right: 20rpx;
