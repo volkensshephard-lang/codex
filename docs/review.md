@@ -128,3 +128,32 @@
 ## 7. 复验方式
 
 P1 修复后：WorkBuddy 在 `feature/implementation` 提交并在 PR #2 说明，Muse 复查 diff 与新增测试；真机清单由项目负责人在开发者工具/真机执行后回填结果，再决定合并 `main`。
+
+## 8. 复验记录（2026-12-29，提交 6c07f25）
+
+复验对象：`feature/implementation` @ `6c07f25`（PR #2 head），对照 §3 问题清单逐项核查代码证据。实现方自报 `npm run check` 0 错误、13 个测试文件 103 个用例全过（`docs/testing.md` §1–§2 记录与抽查一致）；**真机、开发者工具、真实云联调仍未做**，下文「已修复」均为代码与逻辑层判定。
+
+| 编号 | 判定 | 修复证据（文件 + 代码） |
+|---|---|---|
+| P1-1 计划卡选中描边 | **已修复** | `miniprogram/pages/plan/plan.wxss` 新增 `.plan-card-sel { border: 2rpx solid #9BE816; }`，注释标明设计 §2.5/§4.2 必须项且保留「当前计划」标签，选中态不只靠颜色。注：选中卡描边 2rpx、普通卡 1rpx，切换选中时有 1rpx 级布局位移，真机确认可接受即可 |
+| P1-2 `getDoc` 吞读错误 | **已修复**（残余风险见下） | `cloudfunctions/workoutService/service.js` 新增 `isDocNotFound()`：仅错误码 `DOCUMENT_NOT_FOUND`/`DATABASE_DOCUMENT_NOT_EXIST` 或文案匹配 `document.*(does not exist\|not exist)` 时返回 `null`，集合不存在明确排除，其余异常抛 `INTERNAL`「数据读取失败，请稍后重试」。`service.test.js` 新增读失败用例：save/get/update/delete/updateProfile 读超时均抛 INTERNAL 且不覆盖已有记录/资料，恢复后同 clientId 重试命中 `duplicate:true`。残余风险：真实 `wx-server-sdk` 的「文档不存在」错误码/文案若与 mock 不一致，首次保存/建档会被误判为 INTERNAL 而报错（失败模式安全——不覆盖数据，但功能不可用）；实现方已在 testing.md 列为云联调核对项，部署后须实测一次新用户首次保存 |
+| P2-1 输入聚焦描边 | **已修复** | `record.wxml` 两类 input 绑定 `bindfocus="onSetFocus"`/`bindblur` 并按 `focusKey` 切换类名；`record.wxss` `.set-input-focus { border: 2rpx solid #9BE816; }`，输入框 `box-sizing:border-box` 不引起布局抖动；`record.js` focus/blur 维护 `focusKey`，失焦清除 |
+| P2-2 平板支撑秒数语义 | **已修复** | `miniprogram/utils/plans.js` p4 目标文案改为「3 组 × 30 秒（次数填秒数）」，动作说明同步注明「记录时『次数』一列填写实际支撑秒数」。计时型动作的正式支持仍属后续迭代 |
+| P2-3 200 条静默截断 | **已修复**（提示层面） | `stats.js` 以 `history.length >= 200` 置 `historyLimited`；`stats.wxml` 历史列表底部显示「仅显示最近 200 条记录，更早的记录暂不计入上方统计。」；`stats-page.test.js` 覆盖 200/199 边界。分页本身仍未实现，属已知后续项，不再是静默截断 |
+| P2-4 历史编辑前端过滤 | **已修复** | 清洗逻辑抽为共享 `miniprogram/utils/input.js` 的 `sanitizeInput`（kg 保留一位小数点后 2 位、reps 整数等），记录页与 `history-detail.js` 编辑态共用同一函数，体验一致 |
+| P2-5 0 值柱 6rpx 底座 | **保留，设计裁定：接受** | `stats.wxss` `.bar-col { min-height: 6rpx }` 未改。裁定理由：6rpx 底座在视觉上等同坐标基线而非数据柱，且柱顶有数值标注（0 值显示 0），不会误读为有训练量；与「0 值柱高为 0」的计算口径不冲突，属渲染层基线。条件：数值标注不得移除；设计文档下次修订时把基线写进 §4.4 规格，消除口径歧义 |
+| P2-6 四页缺页面测试 | **已修复** | 新增 `plan-page.test.js`(6)、`stats-page.test.js`(7)、`me-page.test.js`(7)、`onboarding-page.test.js`(5) 共 25 用例，另有 `ui-review-fixes.test.js`(5) 覆盖本轮 UI 修复；总计 13 文件 103 用例 |
+
+修复引入新问题抽查：未发现。聚焦描边与计划卡描边均不改变布局尺寸（border-box / 1rpx 级位移）；`isDocNotFound` 的失败模式偏安全（宁可报错不覆盖）；共享 `sanitizeInput` 未改变记录页原有清洗规则。唯一需联调确认的是 P1-2 的真实错误文案匹配（见上表）。
+
+### 更新后结论
+
+**代码层问题清零：P1 × 2、P2 中 5 项已修复，P2-5 经设计裁定接受保留。满足进入开发者工具 + 真机验证的条件。**
+
+合并 `main` 前置还差（均为验证项，非代码缺陷）：
+
+1. 开发者工具编译通过，云函数部署，集合/安全规则/索引按 `docs/setup.md` §4 配置；
+2. 云联调实测：新用户首次保存/建档（验证 `isDocNotFound` 与真实错误文案匹配）、双账号隔离、直连拒绝生效；
+3. §6 真机清单 10 项逐项走完并记录（字形 tab 图标、草稿恢复、保存失败重试、删除同步统计为重点）。
+
+以上全部通过后可合并 `main`；在此之前维持「不作为可发布版合并」的结论。
