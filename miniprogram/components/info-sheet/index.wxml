@@ -1,0 +1,11 @@
+<view wx:if="{{show}}" class="is-mask" bindtap="onMask"></view>
+<view wx:if="{{show}}" class="is-sheet" catchtap="noop">
+  <view class="is-grab"></view>
+  <view class="is-title">{{title}}</view>
+  <view class="is-body">{{body}}</view>
+  <view wx:if="{{safety}}" class="is-safety">
+    <text class="is-safety-mark">!</text>
+    <text class="is-safety-text">{{safetyText}}</text>
+  </view>
+  <view class="is-btn" bindtap="onClose" hover-class="is-hover">{{confirmText}}</view>
+</view>

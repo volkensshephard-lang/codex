@@ -1,0 +1,10 @@
+{
+  "name": "workout-service",
+  "version": "0.1.0",
+  "private": true,
+  "description": "健身训练小程序云函数：微信身份识别、训练记录与个人资料",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "latest"
+  }
+}

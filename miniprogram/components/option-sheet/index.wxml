@@ -1,0 +1,17 @@
+<view wx:if="{{show}}" class="os-mask" bindtap="onCancel"></view>
+<view wx:if="{{show}}" class="os-sheet" catchtap="noop">
+  <view class="os-grab"></view>
+  <view class="os-title">{{title}}</view>
+  <view class="os-chips">
+    <view
+      wx:for="{{list}}"
+      wx:key="value"
+      class="os-chip-hit"
+      data-index="{{index}}"
+      bindtap="onPick"
+    >
+      <view class="os-chip {{item.checked ? 'os-chip-on' : ''}}">{{item.label}}</view>
+    </view>
+  </view>
+  <view wx:if="{{multi}}" class="os-confirm" bindtap="onConfirm" hover-class="os-hover">{{confirmText}}</view>
+</view>

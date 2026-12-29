@@ -1,0 +1,63 @@
+.onboard-page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding-top: 96rpx;
+  padding-bottom: 64rpx;
+  box-sizing: border-box;
+}
+
+.onboard-title {
+  font-size: 56rpx;
+  line-height: 72rpx;
+  font-weight: 700;
+  color: #F2F5F0;
+}
+
+.onboard-list {
+  margin-top: 48rpx;
+}
+
+.onboard-item {
+  display: flex;
+  align-items: flex-start;
+  margin-bottom: 28rpx;
+}
+
+.onboard-bullet {
+  width: 32rpx;
+  flex: none;
+  font-size: 30rpx;
+  line-height: 44rpx;
+  color: #9BE816;
+  font-weight: 700;
+}
+
+.onboard-text {
+  flex: 1;
+  font-size: 30rpx;
+  line-height: 44rpx;
+  color: #B9C4B9;
+}
+
+.onboard-safety {
+  margin-top: 24rpx;
+  font-size: 26rpx;
+  line-height: 38rpx;
+  color: #FFC24D;
+}
+
+.onboard-spacer {
+  flex: 1;
+  min-height: 48rpx;
+}
+
+.goal-chips {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 24rpx -8rpx 0;
+}
+
+.goal-chip-hit {
+  padding: 16rpx 8rpx;
+}

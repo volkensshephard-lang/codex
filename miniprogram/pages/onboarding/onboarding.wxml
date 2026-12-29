@@ -1,0 +1,43 @@
+<view wx:if="{{step === 1}}" class="page onboard-page">
+  <view class="onboard-title">先说清楚</view>
+  <view class="onboard-title">数据怎么用</view>
+  <view class="onboard-list">
+    <view class="onboard-item">
+      <text class="onboard-bullet">·</text>
+      <text class="onboard-text">只收集安排和记录训练所需的信息：目标、器械条件、训练记录。</text>
+    </view>
+    <view class="onboard-item">
+      <text class="onboard-bullet">·</text>
+      <text class="onboard-text">训练记录仅自己可见，按微信登录身份隔离。</text>
+    </view>
+    <view class="onboard-item">
+      <text class="onboard-bullet">·</text>
+      <text class="onboard-text">记录可随时修改或删除，删除后统计同步更新。</text>
+    </view>
+  </view>
+  <view class="onboard-safety">预设计划为一般健身安排，请根据自身情况调整强度；身体不适时请休息，必要时咨询专业人士。</view>
+  <view class="onboard-spacer"></view>
+  <view class="btn btn-primary btn-full" bindtap="onStart" hover-class="btn-hover">知道了，开始选择目标</view>
+</view>
+
+<view wx:if="{{step === 2}}" class="page onboard-page">
+  <view class="h1">选择训练目标</view>
+  <view class="small mt-16">之后可在「我的」里随时修改。</view>
+  <view class="goal-chips">
+    <view
+      wx:for="{{goals}}"
+      wx:key="*this"
+      class="chip-hit goal-chip-hit"
+      data-goal="{{item}}"
+      bindtap="onPickGoal"
+    >
+      <view class="chip {{selectedGoal === item ? 'chip-sel' : ''}}">{{item}}</view>
+    </view>
+  </view>
+  <view class="onboard-spacer"></view>
+  <view
+    class="btn btn-full {{selectedGoal ? 'btn-primary' : 'btn-disabled'}}"
+    bindtap="onSubmit"
+    hover-class="{{selectedGoal ? 'btn-hover' : ''}}"
+  >{{submitting ? '保存中…' : '下一步：选择计划'}}</view>
+</view>

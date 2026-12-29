@@ -1,0 +1,62 @@
+.me-title {
+  margin-bottom: 16rpx;
+}
+
+.me-header {
+  display: flex;
+  align-items: center;
+}
+
+.me-avatar {
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 50%;
+  background-color: #1E2620;
+  color: #9BE816;
+  font-size: 40rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 28rpx;
+  flex: none;
+}
+
+.me-goal {
+  margin-top: 8rpx;
+}
+
+.me-row-value {
+  display: flex;
+  align-items: center;
+}
+
+.me-arrow {
+  color: #8A968A;
+  margin-left: 12rpx;
+  font-size: 32rpx;
+}
+
+.me-data-desc {
+  margin: 8rpx 0 24rpx;
+}
+
+.me-wipe {
+  display: flex;
+  width: 100%;
+  margin-top: 8rpx;
+}
+
+.me-footer {
+  padding: 16rpx 0;
+  text-align: center;
+}
+
+.me-footer-link {
+  min-height: 88rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #B9C4B9;
+  text-decoration: underline;
+}

@@ -1,0 +1,59 @@
+{
+  "note": "微信云开发数据库集合与权限配置说明。客户端所有读写都经由云函数 workoutService（服务端 SDK，不受安全规则限制），因此两个集合的自定义安全规则都设为拒绝客户端直连读写；身份隔离由云函数用 cloud.getWXContext().OPENID 判定。请按本文件在云开发控制台手工创建集合、设置权限与索引，不要把任何云环境私密配置提交到仓库。",
+  "collections": [
+    {
+      "name": "users",
+      "description": "用户资料，每个微信用户一条，文档 _id 即 openid",
+      "fields": {
+        "_id": "openid（由云函数写入）",
+        "owner": "openid（与 _id 相同）",
+        "goal": "增肌 | 减脂 | 基础体能",
+        "gear": "器械条件数组，取值：健身房 / 哑铃 / 自重，至少一项",
+        "restSec": "默认组间休息秒数，取值：60 | 90 | 120",
+        "currentPlanId": "当前计划标识或 null",
+        "onboarded": "是否完成首次引导（布尔）",
+        "createdAt": "创建时间戳（毫秒）",
+        "updatedAt": "更新时间戳（毫秒）"
+      },
+      "securityRule": {
+        "read": false,
+        "write": false
+      },
+      "indexes": []
+    },
+    {
+      "name": "workouts",
+      "description": "训练记录，_id = 'w_' + openid + '_' + clientId，同一 clientId 重复保存落到同一文档（幂等）",
+      "fields": {
+        "_id": "w_<openid>_<clientId>",
+        "owner": "openid（服务端从登录上下文写入，不读取客户端传入值）",
+        "clientId": "客户端生成的记录标识，8–64 位字母数字、下划线或连字符",
+        "planId": "计划标识",
+        "planName": "计划名称快照",
+        "startedAt": "开始时间戳（毫秒）",
+        "endedAt": "结束时间戳（毫秒）",
+        "durationMin": "训练时长（分钟，1–600）",
+        "exercises": "动作数组：{name,target,tip,sets:[{kg,reps,done}]}；kg 单位 kg，自重为 0",
+        "doneSets": "已完成组数（服务端计算）",
+        "setCount": "总组数（服务端计算）",
+        "volume": "训练量 = Σ(kg × reps)（服务端计算）",
+        "createdAt": "创建时间戳（毫秒）",
+        "updatedAt": "更新时间戳（毫秒）"
+      },
+      "securityRule": {
+        "read": false,
+        "write": false
+      },
+      "indexes": [
+        {
+          "name": "owner_startedAt",
+          "fields": [
+            { "field": "owner", "order": "asc" },
+            { "field": "startedAt", "order": "desc" }
+          ],
+          "purpose": "listWorkouts 按 owner 过滤并按开始时间倒序"
+        }
+      ]
+    }
+  ]
+}

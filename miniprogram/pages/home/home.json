@@ -1,0 +1,8 @@
+{
+  "navigationBarTitleText": "",
+  "navigationBarBackgroundColor": "#0C100D",
+  "navigationBarTextStyle": "white",
+  "usingComponents": {
+    "confirm-dialog": "../../components/confirm-dialog/index"
+  }
+}

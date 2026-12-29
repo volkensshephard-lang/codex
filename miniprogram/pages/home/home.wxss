@@ -1,0 +1,46 @@
+.home-greeting {
+  margin: 4rpx 0 32rpx;
+}
+
+.home-plan-name {
+  margin: 16rpx 0 8rpx;
+}
+
+.home-abandon {
+  display: flex;
+  width: 100%;
+  margin-top: 8rpx;
+}
+
+.checkin {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 24rpx;
+}
+
+.day {
+  width: 48rpx;
+  height: 48rpx;
+  border-radius: 50%;
+  background-color: #1E2620;
+  color: #8A968A;
+  font-size: 24rpx;
+  line-height: 48rpx;
+  text-align: center;
+}
+
+.day-done {
+  background-color: #9BE816;
+  color: #0E1A05;
+  font-weight: 700;
+}
+
+.day-today {
+  border: 2rpx solid #9BE816;
+  line-height: 44rpx;
+}
+
+.home-recent-title {
+  margin: 48rpx 0 16rpx;
+}

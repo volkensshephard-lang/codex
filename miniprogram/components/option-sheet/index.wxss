@@ -1,0 +1,84 @@
+.os-mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.6);
+  z-index: 900;
+}
+
+.os-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: #161C17;
+  border-radius: 32rpx 32rpx 0 0;
+  padding: 20rpx 40rpx 48rpx;
+  padding-bottom: calc(48rpx + env(safe-area-inset-bottom));
+  z-index: 901;
+  box-sizing: border-box;
+}
+
+.os-grab {
+  width: 72rpx;
+  height: 8rpx;
+  border-radius: 4rpx;
+  background-color: #2A332B;
+  margin: 0 auto 28rpx;
+}
+
+.os-title {
+  font-size: 34rpx;
+  line-height: 46rpx;
+  font-weight: 600;
+  color: #F2F5F0;
+  margin-bottom: 8rpx;
+}
+
+.os-chips {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 -8rpx;
+}
+
+.os-chip-hit {
+  padding: 16rpx 8rpx;
+}
+
+.os-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 56rpx;
+  padding: 0 24rpx;
+  border-radius: 999rpx;
+  background-color: #1E2620;
+  color: #B9C4B9;
+  font-size: 24rpx;
+  line-height: 34rpx;
+}
+
+.os-chip-on {
+  background-color: #9BE816;
+  color: #0E1A05;
+  font-weight: 600;
+}
+
+.os-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 96rpx;
+  border-radius: 999rpx;
+  background-color: #9BE816;
+  color: #0E1A05;
+  font-size: 30rpx;
+  font-weight: 600;
+  margin-top: 24rpx;
+}
+
+.os-hover {
+  opacity: 0.85;
+}

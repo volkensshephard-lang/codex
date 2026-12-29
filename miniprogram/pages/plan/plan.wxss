@@ -1,0 +1,34 @@
+.plan-title {
+  margin-bottom: 8rpx;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 8rpx -8rpx 8rpx;
+}
+
+.plan-head {
+  align-items: flex-start;
+}
+
+.plan-meta {
+  margin: 12rpx 0 4rpx;
+}
+
+.plan-exercises {
+  margin-top: 16rpx;
+}
+
+.plan-toggle {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.plan-use {
+  margin-top: 8rpx;
+}
+
+.plan-safety {
+  margin-top: 8rpx;
+}
