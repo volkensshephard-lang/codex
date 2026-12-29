@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>健身训练小程序 · 第一阶段原型</title>
+<style>
+/* 令牌与 README.md §2 一致；原型以 375px 宽渲染，px = rpx / 2 */
+:root{
+  --bg:#0C100D; --surface:#161C17; --surface-2:#1E2620; --border:#2A332B;
+  --text:#F2F5F0; --muted:#B9C4B9; --faint:#8A968A;
+  --accent:#9BE816; --on-accent:#0E1A05; --danger:#FF7A6B; --warn:#FFC24D;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{background:#050705;color:var(--text);font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  display:flex;gap:28px;justify-content:center;align-items:flex-start;padding:28px 16px;flex-wrap:wrap}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---------- 演示面板（原型外壳，非小程序界面） ---------- */
+.demo{width:240px;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:18px}
+.demo h2{font-size:16px;margin-bottom:6px}
+.demo p{font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:14px}
+.demo button{display:block;width:100%;min-height:44px;margin-bottom:8px;border-radius:999px;border:1px solid var(--border);
+  background:var(--surface-2);color:var(--text);font-size:14px;cursor:pointer}
+.demo button.on{background:var(--accent);color:var(--on-accent);font-weight:600;border-color:var(--accent)}
+.demo .hint{font-size:12px;color:var(--faint);line-height:1.7;margin-top:12px}
+
+/* ---------- 手机框 ---------- */
+.phone{width:375px;height:780px;background:var(--bg);border:1px solid var(--border);border-radius:36px;
+  overflow:hidden;display:flex;flex-direction:column;position:relative;box-shadow:0 24px 64px rgba(0,0,0,.6)}
+.statusbar{height:36px;flex:none;display:flex;justify-content:space-between;align-items:center;padding:0 22px;
+  font-size:13px;color:var(--muted)}
+.pages{flex:1;overflow-y:auto;scrollbar-width:none}
+.pages::-webkit-scrollbar{display:none}
+.page{display:none;padding:8px 16px 24px}
+.page.active{display:block}
+.tabbar{flex:none;height:56px;background:var(--surface);border-top:1px solid var(--border);display:flex}
+.tab{flex:1;background:none;border:none;color:var(--faint);font-size:12px;cursor:pointer;position:relative;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:44px}
+.tab .ic{font-size:20px;line-height:1}
+.tab.sel{color:var(--accent);font-weight:600}
+.tab .dot{position:absolute;top:6px;right:calc(50% - 16px);width:8px;height:8px;border-radius:50%;background:var(--warn);display:none}
+
+/* ---------- 通用组件（数值见 README §3） ---------- */
+.caption{font-size:12px;color:var(--muted)}
+.h1{font-size:20px;font-weight:700;line-height:26px}
+.h2{font-size:17px;font-weight:600;line-height:23px}
+.small{font-size:13px;color:var(--muted);line-height:19px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:12px}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;height:48px;border-radius:999px;border:none;
+  font-size:15px;font-weight:600;cursor:pointer}
+.btn:active{opacity:.85}
+.btn-primary{background:var(--accent);color:var(--on-accent)}
+.btn-secondary{background:var(--surface-2);color:var(--text);border:1px solid var(--border)}
+.btn-danger{background:var(--danger);color:#0C100D}
+.btn[disabled]{background:var(--surface-2);color:var(--faint);opacity:.6;cursor:default}
+.textbtn{background:none;border:none;color:var(--accent);font-size:14px;cursor:pointer;min-height:44px;padding:0 4px}
+.textbtn.muted{color:var(--muted)} .textbtn.danger{color:var(--danger)}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.chip{height:28px;padding:0 12px;border-radius:999px;border:none;background:var(--surface-2);color:var(--muted);
+  font-size:12px;cursor:pointer;min-height:28px}
+.chip.sel{background:var(--accent);color:var(--on-accent);font-weight:600}
+.tag{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--surface-2);color:var(--muted);font-size:12px}
+.tag.accent{background:var(--accent);color:var(--on-accent);font-weight:600}
+.tag.warn{color:var(--warn)}
+.empty{text-align:center;padding:36px 12px}
+.empty .ic{font-size:24px;color:var(--faint);margin-bottom:10px}
+.empty .t{font-size:15px;margin-bottom:6px}
+.empty .btn{margin-top:16px}
+.skel{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:12px}
+.skel div{background:var(--surface-2);border-radius:6px;height:14px;margin-bottom:10px;animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.5}50%{opacity:1}}
+.rowline{display:flex;justify-content:space-between;align-items:center;min-height:52px;border-bottom:1px solid var(--border)}
+.rowline:last-child{border-bottom:none}
+
+/* 首页 */
+.checkin{display:flex;align-items:center;gap:8px;margin-top:12px}
+.day{width:24px;height:24px;border-radius:50%;background:var(--surface-2);color:var(--faint);font-size:11px;
+  display:flex;align-items:center;justify-content:center}
+.day.done{background:var(--accent);color:var(--on-accent);font-weight:700}
+.day.today{outline:2px solid var(--accent);outline-offset:2px}
+
+/* 计划 */
+.plan-card.sel{border-color:var(--accent)}
+.plan-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+
+/* 记录 */
+.setrow{display:flex;align-items:center;gap:8px;margin-top:10px}
+.setno{flex:none;width:36px;text-align:center;padding:3px 0;border-radius:4px;background:var(--surface-2);
+  color:var(--muted);font-size:12px}
+.inp{flex:1;position:relative}
+.inp input{width:100%;height:44px;border-radius:8px;border:1px solid transparent;background:var(--surface-2);
+  color:var(--text);font-size:17px;text-align:center;font-variant-numeric:tabular-nums;outline:none}
+.inp input:focus{border-color:var(--accent)}
+.inp .unit{position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:12px;color:var(--muted);pointer-events:none}
+.donebtn{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--border);background:var(--surface-2);
+  color:var(--faint);font-size:18px;cursor:pointer}
+.donebtn.on{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:700}
+.setrow.finished input{color:var(--muted)}
+.restbar{display:none;align-items:center;justify-content:space-between;background:var(--surface-2);
+  border-radius:8px;padding:6px 12px;margin-top:12px}
+.restbar.show{display:flex}
+.restbar .t{font-size:28px;font-weight:700;color:var(--accent)}
+.banner{display:none;align-items:center;justify-content:space-between;gap:8px;background:var(--surface);
+  border:1px solid var(--warn);border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:13px}
+.banner.show{display:flex}
+.savebar{position:sticky;bottom:0;background:var(--bg);padding:12px 0 4px;border-top:1px solid var(--border)}
+
+/* 统计 */
+.overview{display:flex;text-align:center}
+.overview>div{flex:1}
+.overview>div+div{border-left:1px solid var(--border)}
+.overview .n{font-size:28px;font-weight:700;line-height:32px}
+.bars{display:flex;align-items:flex-end;gap:10px;height:120px;margin:16px 4px 6px}
+.bar{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end}
+.bar .col{width:16px;border-radius:4px 4px 0 0;background:var(--surface-2);min-height:3px}
+.bar.hot .col{background:var(--accent)}
+.bar .v{font-size:11px;color:var(--muted)}
+.bar .d{font-size:12px;color:var(--faint)}
+
+/* 弹窗 / 抽屉 / toast / 引导 */
+.mask{position:absolute;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:20}
+.mask.show{display:flex}
+.modal{width:calc(100% - 48px);background:var(--surface);border-radius:16px;padding:20px}
+.modal .btn{margin-top:8px}
+.drawer-mask{position:absolute;inset:0;background:rgba(0,0,0,.6);display:none;z-index:20}
+.drawer-mask.show{display:block}
+.drawer{position:absolute;left:0;right:0;bottom:0;background:var(--surface);border-radius:16px 16px 0 0;padding:10px 20px 28px}
+.drawer .grab{width:36px;height:4px;border-radius:2px;background:var(--border);margin:0 auto 14px}
+.toast{position:absolute;left:50%;bottom:84px;transform:translateX(-50%);background:var(--surface-2);color:var(--text);
+  border:1px solid var(--border);border-radius:8px;padding:10px 18px;font-size:14px;display:none;z-index:30;white-space:nowrap}
+.toast.show{display:block}
+.onboard{position:absolute;inset:0;background:var(--bg);z-index:40;display:none;flex-direction:column;padding:64px 24px 32px}
+.onboard.show{display:flex}
+.onboard li{margin:0 0 14px 18px;font-size:15px;line-height:1.7;color:var(--muted)}
+</style>
+</head>
+<body>
+
+<div class="demo">
+  <h2>状态演示开关</h2>
+  <p>原型外壳，不属于小程序界面。用于验收 README §5 的各状态。</p>
+  <button id="demo-onboard">首次使用引导</button>
+  <button id="demo-empty">空数据（无计划 / 无历史）</button>
+  <button id="demo-loading">加载中（骨架屏）</button>
+  <button id="demo-fail">加载失败</button>
+  <button id="demo-draft">草稿恢复</button>
+  <button id="demo-savefail">保存失败一次</button>
+  <button id="demo-delete">删除确认弹窗</button>
+  <button id="demo-reset">重置演示数据</button>
+  <div class="hint">主流程：计划页选计划 → 首页开始训练 → 记录页填一组并勾选完成（触发休息计时）→ 保存训练 → 统计页数字更新。</div>
+</div>
+
+<div class="phone">
+  <div class="statusbar"><span class="num">19:30</span><span>健身训练</span><span class="num">5G ▂▄▆</span></div>
+
+  <div class="pages" id="pages">
+
+    <!-- ============ 首页 ============ -->
+    <section class="page active" id="page-home">
+      <div class="caption" id="home-date">12月29日 星期二</div>
+      <div class="h1" style="margin:4px 0 16px">晚上好，今天练什么？</div>
+      <div id="home-main"></div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span class="h2">本周打卡</span><span class="small" id="home-week">本周已练 0 次</span>
+        </div>
+        <div class="checkin" id="home-days"></div>
+      </div>
+      <div class="h2" style="margin:20px 0 10px">近期记录</div>
+      <div id="home-recent"></div>
+    </section>
+
+    <!-- ============ 训练计划 ============ -->
+    <section class="page" id="page-plan">
+      <div class="h1" style="margin-bottom:14px">训练计划</div>
+      <div class="chips" id="goal-chips"></div>
+      <div id="plan-list"></div>
+      <p class="small" style="margin-top:6px">预设计划为一般健身安排，请根据自身情况调整强度；身体不适时请休息，必要时咨询专业人士。</p>
+    </section>
+
+    <!-- ============ 训练记录 ============ -->
+    <section class="page" id="page-record">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start">
+        <div>
+          <div class="h1" id="rec-title">训练记录</div>
+          <div class="small num" id="rec-clock">已用时长 00:00</div>
+        </div>
+        <button class="textbtn muted" id="rec-quit">结束</button>
+      </div>
+      <div class="banner" id="draft-banner" style="margin-top:12px">
+        <span><span class="tag warn">草稿</span> 已恢复上次未保存的记录</span>
+        <button class="textbtn danger" id="draft-drop">放弃草稿</button>
+      </div>
+      <div id="rec-body" style="margin-top:12px"></div>
+      <div class="savebar" id="savebar">
+        <div class="banner" id="savefail-banner" style="border-color:var(--danger)">
+          <span>保存失败，输入已保留</span>
+          <button class="textbtn" id="save-retry">重试</button>
+        </div>
+        <div class="small num" id="rec-summary" style="margin-bottom:8px"></div>
+        <button class="btn btn-primary" id="rec-save">保存训练</button>
+      </div>
+    </section>
+
+    <!-- ============ 进度统计 ============ -->
+    <section class="page" id="page-stats">
+      <div class="h1" style="margin-bottom:14px">进度统计</div>
+      <div id="stats-body"></div>
+    </section>
+
+    <!-- ============ 个人中心 ============ -->
+    <section class="page" id="page-me">
+      <div class="h1" style="margin-bottom:16px">我的</div>
+      <div class="card" style="display:flex;align-items:center;gap:14px">
+        <div style="width:48px;height:48px;border-radius:50%;background:var(--surface-2);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;color:var(--accent)">练</div>
+        <div>
+          <div class="h2">健身新手</div>
+          <span class="tag accent" id="me-goal">目标 · 增肌</span>
+        </div>
+      </div>
+      <div class="card" style="padding-top:4px;padding-bottom:4px">
+        <div class="rowline"><span>训练目标</span><button class="textbtn muted" id="set-goal">增肌 ›</button></div>
+        <div class="rowline"><span>器械条件</span><button class="textbtn muted" id="set-gear">健身房 ›</button></div>
+        <div class="rowline"><span>默认休息时长</span><button class="textbtn muted" id="set-rest">90 秒 ›</button></div>
+        <div class="rowline"><span>当前计划</span><button class="textbtn muted" id="set-plan">去查看 ›</button></div>
+      </div>
+      <div class="card">
+        <div class="h2" style="margin-bottom:6px">数据管理</div>
+        <p class="small" style="margin-bottom:12px">训练记录仅自己可见，可随时删除；删除后统计同步更新。</p>
+        <button class="btn btn-secondary" id="export-btn" disabled>导出数据（即将推出）</button>
+        <button class="textbtn danger" id="wipe-btn" style="width:100%;margin-top:6px">删除全部记录</button>
+      </div>
+      <p class="caption" style="text-align:center;color:var(--faint)">数据用途说明 · 版本 0.1.0（原型）</p>
+    </section>
+  </div>
+
+  <nav class="tabbar" id="tabbar">
+    <button class="tab sel" data-page="home"><span class="ic">⌂</span>首页</button>
+    <button class="tab" data-page="plan"><span class="ic">▦</span>计划</button>
+    <button class="tab" data-page="record"><span class="ic">✎</span>记录<span class="dot" id="rec-dot"></span></button>
+    <button class="tab" data-page="stats"><span class="ic">▥</span>统计</button>
+    <button class="tab" data-page="me"><span class="ic">◉</span>我的</button>
+  </nav>
+
+  <!-- 通用确认弹窗 -->
+  <div class="mask" id="modal-mask">
+    <div class="modal">
+      <div class="h2" id="modal-title"></div>
+      <p class="small" id="modal-body" style="margin:10px 0 14px"></p>
+      <button class="btn btn-danger" id="modal-ok"></button>
+      <button class="btn btn-secondary" id="modal-cancel">取消</button>
+    </div>
+  </div>
+
+  <!-- 动作说明抽屉 -->
+  <div class="drawer-mask" id="drawer-mask">
+    <div class="drawer">
+      <div class="grab"></div>
+      <div class="h2" id="drawer-title"></div>
+      <p class="small" id="drawer-body" style="margin:10px 0"></p>
+      <p class="small" style="color:var(--warn)">如出现疼痛、头晕等不适，请立即停止；本说明为一般健身提示，不构成医疗建议。</p>
+      <button class="btn btn-secondary" id="drawer-close" style="margin-top:16px">知道了</button>
+    </div>
+  </div>
+
+  <!-- 首次使用引导 -->
+  <div class="onboard" id="onboard">
+    <div class="h1" style="font-size:24px;margin-bottom:18px">先说清楚<br>数据怎么用</div>
+    <ul>
+      <li>只收集安排和记录训练所需的信息：目标、器械条件、训练记录。</li>
+      <li>训练记录仅自己可见，按登录身份隔离。</li>
+      <li>记录可随时修改或删除，删除后统计同步更新。</li>
+    </ul>
+    <div style="flex:1"></div>
+    <button class="btn btn-primary" id="onboard-ok">知道了，开始选择目标</button>
+  </div>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+"use strict";
+/* ================= 假数据（全部虚构） ================= */
+var PLANS = [
+  {id:"p1", goal:"增肌", name:"增肌入门 · 三分化", days:"每周 3 天", mins:"约 60 分钟",
+   exercises:[
+     {name:"杠铃深蹲", target:"4 组 × 8–12 次", tip:"双脚与肩同宽，核心收紧，臀部向后向下坐，膝盖方向与脚尖一致，量力而行。"},
+     {name:"平板卧推", target:"4 组 × 8–12 次", tip:"肩胛收紧贴紧凳面，杠铃下放至胸部上方，推起时保持手腕中立。"},
+     {name:"高位下拉", target:"3 组 × 10–15 次", tip:"挺胸沉肩，用背部发力把横杆拉向锁骨位置，避免身体大幅后仰借力。"},
+     {name:"哑铃弯举", target:"3 组 × 12–15 次", tip:"大臂贴近身体，动作放慢，顶峰短暂停顿，不要甩动借力。"}]},
+  {id:"p2", goal:"增肌", name:"增肌进阶 · 推拉腿", days:"每周 4 天", mins:"约 75 分钟",
+   exercises:[
+     {name:"硬拉", target:"4 组 × 6–10 次", tip:"杠铃贴近小腿，背部保持平直，髋部发力站起；新手建议先用轻重量熟悉动作。"},
+     {name:"上斜哑铃卧推", target:"4 组 × 8–12 次", tip:"凳面约 30 度，哑铃下放至胸部两侧，推起时不要相互碰撞。"},
+     {name:"坐姿划船", target:"3 组 × 10–12 次", tip:"挺胸收腹，把把手拉向腹部，感受肩胛向中间靠拢。"}]},
+  {id:"p3", goal:"减脂", name:"减脂循环 · 全身", days:"每周 3 天", mins:"约 45 分钟",
+   exercises:[
+     {name:"高脚杯深蹲", target:"3 组 × 12–15 次", tip:"双手抱哑铃于胸前，下蹲时保持躯干直立，脚跟不要离地。"},
+     {name:"俯卧撑", target:"3 组 × 力竭前 2 次", tip:"身体保持一条直线，手肘约 45 度；做不到标准式可先用跪姿。"},
+     {name:"壶铃摆动", target:"3 组 × 15 次", tip:"用髋部铰链发力，不是深蹲；重量从轻开始，先掌握节奏。"}]},
+  {id:"p4", goal:"基础体能", name:"基础体能 · 自重入门", days:"每周 2 天", mins:"约 30 分钟",
+   exercises:[
+     {name:"徒手深蹲", target:"3 组 × 15 次", tip:"臀部向后坐，像坐椅子一样，膝盖不要内扣。"},
+     {name:"靠墙俯卧撑", target:"3 组 × 12 次", tip:"双手撑墙与肩同高，身体保持直线，缓慢屈肘靠近墙面。"},
+     {name:"平板支撑", target:"3 组 × 30 秒", tip:"肘部在肩正下方，收紧腹部和臀部，不要塌腰或撅臀。"}]}
+];
+var GOALS = ["增肌","减脂","基础体能"];
+
+var S; // 全局状态
+function resetState(){
+  S = {
+    goal:"增肌", gear:"健身房", restSec:90,
+    currentPlanId:"p1",
+    history:[ // 虚构历史：date, plan, volume(kg), sets, mins
+      {id:"h1", date:"12月27日", plan:"增肌入门 · 三分化", volume:8420, sets:14, mins:58},
+      {id:"h2", date:"12月25日", plan:"增肌入门 · 三分化", volume:7960, sets:13, mins:55},
+      {id:"h3", date:"12月23日", plan:"增肌入门 · 三分化", volume:7310, sets:12, mins:52}
+    ],
+    weekDone:[true,false,true,false,false,false,false], // 周一..周日，今天=周二(index1)演示
+    workout:null,          // 进行中训练 {planId, startedAt, exercises:[{name,target,sets:[{kg,reps,done}]}]}
+    emptyMode:false, loadMode:"ok", // ok | loading | fail
+    saveFailOnce:false
+  };
+}
+resetState();
+
+/* ================= 工具 ================= */
+function $(id){return document.getElementById(id)}
+function fmt(n){return n.toLocaleString("zh-CN")}
+var toastTimer=null;
+function toast(msg){var t=$("toast");t.textContent=msg;t.classList.add("show");
+  clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.classList.remove("show")},1800)}
+function planById(id){for(var i=0;i<PLANS.length;i++)if(PLANS[i].id===id)return PLANS[i];return null}
+function currentPlan(){return S.emptyMode?null:planById(S.currentPlanId)}
+function history(){return S.emptyMode?[]:S.history}
+
+var modalCb=null;
+function confirmModal(title,body,okText,cb,danger){
+  $("modal-title").textContent=title; $("modal-body").textContent=body;
+  var ok=$("modal-ok"); ok.textContent=okText;
+  ok.className="btn "+(danger===false?"btn-primary":"btn-danger");
+  modalCb=cb; $("modal-mask").classList.add("show");
+}
+$("modal-cancel").onclick=function(){$("modal-mask").classList.remove("show");modalCb=null};
+$("modal-ok").onclick=function(){$("modal-mask").classList.remove("show");if(modalCb)modalCb();modalCb=null};
+
+function openDrawer(name,tip){
+  $("drawer-title").textContent=name;
+  $("drawer-body").textContent=name+"："+tip;
+  $("drawer-mask").classList.add("show");
+}
+$("drawer-close").onclick=function(){$("drawer-mask").classList.remove("show")};
+$("drawer-mask").onclick=function(e){if(e.target===this)this.classList.remove("show")};
+
+/* ================= tab 切换 ================= */
+function goPage(name){
+  var tabs=document.querySelectorAll(".tab");
+  for(var i=0;i<tabs.length;i++)tabs[i].classList.toggle("sel",tabs[i].dataset.page===name);
+  var pages=document.querySelectorAll(".page");
+  for(var j=0;j<pages.length;j++)pages[j].classList.toggle("active",pages[j].id==="page-"+name);
+  $("pages").scrollTop=0;
+  renderAll();
+}
+$("tabbar").addEventListener("click",function(e){
+  var t=e.target.closest(".tab"); if(t)goPage(t.dataset.page);
+});
+
+/* ================= 首页 ================= */
+function renderHome(){
+  var plan=currentPlan(), main=$("home-main"), html="";
+  if(S.workout){
+    html='<div class="card"><span class="tag warn">训练进行中</span>'+
+      '<div class="h2" style="margin:10px 0 4px">'+planById(S.workout.planId).name+'</div>'+
+      '<p class="small">已记录 '+doneSets()+' 组，可继续上次的训练。</p>'+
+      '<button class="btn btn-primary" id="home-continue" style="margin-top:14px">继续训练</button>'+
+      '<button class="textbtn danger" id="home-abandon" style="width:100%">放弃本次训练</button></div>';
+  }else if(!plan){
+    html='<div class="card empty"><div class="ic">▦</div><div class="t">还没有训练计划</div>'+
+      '<p class="small">先选一个适合你的预设计划，首页会显示今日安排。</p>'+
+      '<button class="btn btn-primary" id="home-pick">选择计划</button></div>';
+  }else{
+    var names=plan.exercises.map(function(e){return e.name}).join(" · ");
+    html='<div class="card"><span class="tag accent">今日安排</span>'+
+      '<div class="h2" style="margin:10px 0 4px">'+plan.name+'</div>'+
+      '<p class="small">'+names+'</p>'+
+      '<p class="small" style="margin-top:6px">'+plan.days+' · '+plan.mins+'</p>'+
+      '<button class="btn btn-primary" id="home-start" style="margin-top:14px">开始训练</button></div>';
+  }
+  main.innerHTML=html;
+  if($("home-start"))$("home-start").onclick=function(){startWorkout(plan.id)};
+  if($("home-pick"))$("home-pick").onclick=function(){goPage("plan")};
+  if($("home-continue"))$("home-continue").onclick=function(){goPage("record")};
+  if($("home-abandon"))$("home-abandon").onclick=function(){
+    confirmModal("放弃本次训练？","本次未保存的记录将丢失，此操作不可恢复。","放弃训练",function(){
+      S.workout=null;toast("已放弃本次训练");renderAll();
+    });
+  };
+  // 本周打卡
+  var labels=["一","二","三","四","五","六","日"], done=0, dh="";
+  for(var i=0;i<7;i++){
+    var d=S.emptyMode?false:S.weekDone[i]; if(d)done++;
+    dh+='<div class="day'+(d?" done":"")+(i===1?" today":"")+'">'+(d?"✓":labels[i])+"</div>";
+  }
+  $("home-days").innerHTML=dh;
+  $("home-week").textContent="本周已练 "+done+" 次";
+  // 近期记录
+  var h=history().slice(0,3), rh="";
+  if(!h.length){rh='<p class="small">完成第一次训练后，这里会显示近期记录。</p>'}
+  else{
+    rh='<div class="card" style="padding-top:4px;padding-bottom:4px">'+h.map(function(r){
+      return '<div class="rowline"><span>'+r.date+'<span class="small"> · '+r.sets+' 组</span></span>'+
+        '<span class="num">'+fmt(r.volume)+' kg</span></div>';
+    }).join("")+"</div>";
+  }
+  $("home-recent").innerHTML=rh;
+}
+
+/* ================= 计划页 ================= */
+var expandedPlan=null;
+function renderPlan(){
+  $("goal-chips").innerHTML=GOALS.map(function(g){
+    return '<button class="chip'+(g===S.goal?" sel":"")+'" data-goal="'+g+'">'+g+"</button>";
+  }).join("");
+  var list=$("plan-list");
+  if(S.loadMode==="loading"){
+    list.innerHTML='<div class="skel"><div style="width:55%"></div><div style="width:80%"></div><div style="width:40%"></div></div>'+
+                   '<div class="skel"><div style="width:50%"></div><div style="width:75%"></div><div style="width:40%"></div></div>';
+    return;
+  }
+  if(S.loadMode==="fail"){
+    list.innerHTML='<div class="card empty"><div class="ic">⚠</div><div class="t">加载失败</div>'+
+      '<p class="small">检查网络后重试，已保存的记录不受影响。</p>'+
+      '<button class="btn btn-secondary" id="plan-retry">重新加载</button></div>';
+    $("plan-retry").onclick=function(){S.loadMode="ok";syncDemoBtns();renderAll();toast("已重新加载")};
+    return;
+  }
+  var cur=S.emptyMode?null:S.currentPlanId;
+  list.innerHTML=PLANS.filter(function(p){return p.goal===S.goal}).map(function(p){
+    var isCur=p.id===cur, open=expandedPlan===p.id;
+    var preview=p.exercises.slice(0,4).map(function(e){return e.name}).join(" · ");
+    var detail=open?('<div style="margin-top:8px">'+p.exercises.map(function(e){
+        return '<div class="rowline"><span>'+e.name+'<span class="small"> · '+e.target+'</span></span>'+
+          '<button class="textbtn" data-tip="'+e.name+'">说明</button></div>';
+      }).join("")+"</div>"):"";
+    return '<div class="card plan-card'+(isCur?" sel":"")+'">'+
+      '<div class="plan-head"><div class="h2">'+p.name+'</div>'+(isCur?'<span class="tag accent">当前计划</span>':"")+"</div>"+
+      '<p class="small" style="margin:6px 0">'+p.days+" · "+p.mins+" · 共 "+p.exercises.length+" 个动作</p>"+
+      '<p class="small">'+preview+"</p>"+detail+
+      '<button class="textbtn" data-expand="'+p.id+'">'+(open?"收起动作":"查看全部动作")+"</button>"+
+      (isCur?"":'<button class="btn btn-secondary" data-use="'+p.id+'" style="margin-top:6px">使用此计划</button>')+
+      "</div>";
+  }).join("");
+}
+$("goal-chips").addEventListener("click",function(e){
+  var c=e.target.closest("[data-goal]"); if(!c)return;
+  S.goal=c.dataset.goal; expandedPlan=null; renderAll();
+});
+$("plan-list").addEventListener("click",function(e){
+  var ex=e.target.closest("[data-expand]"), use=e.target.closest("[data-use]"), tip=e.target.closest("[data-tip]");
+  if(ex){expandedPlan=expandedPlan===ex.dataset.expand?null:ex.dataset.expand;renderPlan();return}
+  if(tip){
+    for(var i=0;i<PLANS.length;i++)for(var j=0;j<PLANS[i].exercises.length;j++){
+      var x=PLANS[i].exercises[j]; if(x.name===tip.dataset.tip)openDrawer(x.name,x.tip);
+    }return;
+  }
+  if(use){
+    var p=planById(use.dataset.use);
+    confirmModal("使用「"+p.name+"」？","更换计划后，首页今日安排将同步更新，历史训练记录会保留。","确认使用",function(){
+      S.currentPlanId=p.id; S.emptyMode=false; syncDemoBtns(); toast("已切换到「"+p.name+"」"); renderAll();
+    },false);
+  }
+});
+
+/* ================= 训练记录 ================= */
+var clockTimer=null, restTimer=null;
+function startWorkout(planId){
+  var p=planById(planId);
+  S.workout={planId:planId, startedAt:Date.now(), exercises:p.exercises.map(function(e){
+    return {name:e.name,target:e.target,tip:e.tip,sets:[{kg:"",reps:"",done:false},{kg:"",reps:"",done:false}]};
+  })};
+  $("draft-banner").classList.remove("show");
+  goPage("record"); toast("训练开始，加油");
+}
+function doneSets(){
+  if(!S.workout)return 0; var n=0;
+  S.workout.exercises.forEach(function(e){e.sets.forEach(function(s){if(s.done)n++})});
+  return n;
+}
+function workoutVolume(){
+  if(!S.workout)return 0; var v=0;
+  S.workout.exercises.forEach(function(e){e.sets.forEach(function(s){
+    if(s.done)v+=(parseFloat(s.kg)||0)*(parseInt(s.reps,10)||0);
+  })});
+  return Math.round(v);
+}
+function renderRecord(){
+  var body=$("rec-body");
+  $("rec-dot").style.display=S.workout?"block":"none";
+  if(!S.workout){
+    $("rec-title").textContent="训练记录";
+    $("rec-clock").textContent="还没有进行中的训练";
+    body.innerHTML='<div class="card empty"><div class="ic">✎</div><div class="t">暂无进行中的训练</div>'+
+      '<p class="small">从首页开始今日训练，或先去计划页选一个计划。</p>'+
+      '<button class="btn btn-primary" id="rec-go-home">回首页开始</button></div>';
+    $("savebar").style.display="none";
+    $("rec-go-home").onclick=function(){goPage("home")};
+    return;
+  }
+  $("savebar").style.display="block";
+  $("rec-title").textContent=planById(S.workout.planId).name;
+  body.innerHTML=S.workout.exercises.map(function(e,ei){
+    var rows=e.sets.map(function(s,si){
+      return '<div class="setrow'+(s.done?" finished":"")+'">'+
+        '<span class="setno">第'+(si+1)+'组</span>'+
+        '<label class="inp"><input inputmode="decimal" placeholder="0" value="'+s.kg+'" data-kg="'+ei+"-"+si+'"><span class="unit">kg</span></label>'+
+        '<label class="inp"><input inputmode="numeric" placeholder="0" value="'+s.reps+'" data-reps="'+ei+"-"+si+'"><span class="unit">次</span></label>'+
+        '<button class="donebtn'+(s.done?" on":"")+'" data-done="'+ei+"-"+si+'" aria-label="完成本组">✓</button></div>';
+    }).join("");
+    return '<div class="card"><div class="plan-head"><div><div class="h2">'+e.name+'</div>'+
+      '<div class="small">目标 '+e.target+' · 自重动作重量填 0</div></div>'+
+      '<button class="textbtn" data-rtip="'+ei+'">说明</button></div>'+rows+
+      '<div class="restbar" id="rest-'+ei+'"><span class="small">组间休息</span>'+
+      '<span class="t num" id="rest-t-'+ei+'">1:30</span>'+
+      '<button class="textbtn" data-skiprest="'+ei+'">跳过</button></div>'+
+      '<div style="display:flex;justify-content:space-between;margin-top:4px">'+
+      '<button class="textbtn" data-addset="'+ei+'">+ 加一组</button>'+
+      '<button class="textbtn danger" data-delex="'+ei+'">删除本动作</button></div></div>';
+  }).join("");
+  $("rec-summary").textContent="已完成 "+doneSets()+" 组 · 训练量 "+fmt(workoutVolume())+" kg";
+  startClock();
+}
+function startClock(){
+  clearInterval(clockTimer);
+  function tick(){
+    if(!S.workout){$("rec-clock").textContent="";clearInterval(clockTimer);return}
+    var sec=Math.floor((Date.now()-S.workout.startedAt)/1000);
+    var m=String(Math.floor(sec/60)).padStart(2,"0"), s=String(sec%60).padStart(2,"0");
+    $("rec-clock").textContent="已用时长 "+m+":"+s;
+  }
+  tick(); clockTimer=setInterval(tick,1000);
+}
+function startRest(ei){
+  clearInterval(restTimer);
+  var bar=$("rest-"+ei); if(!bar)return;
+  bar.classList.add("show");
+  var left=S.restSec;
+  function show(){
+    var el=$("rest-t-"+ei); if(!el){clearInterval(restTimer);return}
+    el.textContent=Math.floor(left/60)+":"+String(left%60).padStart(2,"0");
+  }
+  show();
+  restTimer=setInterval(function(){
+    left--; show();
+    if(left<=0){clearInterval(restTimer);bar.classList.remove("show");toast("休息结束，开始下一组")}
+  },1000);
+}
+$("rec-body").addEventListener("input",function(e){
+  var k=e.target.dataset.kg, r=e.target.dataset.reps;
+  if(k){var a=k.split("-");S.workout.exercises[a[0]].sets[a[1]].kg=e.target.value}
+  if(r){var b=r.split("-");S.workout.exercises[b[0]].sets[b[1]].reps=e.target.value}
+  $("rec-summary").textContent="已完成 "+doneSets()+" 组 · 训练量 "+fmt(workoutVolume())+" kg";
+});
+$("rec-body").addEventListener("click",function(e){
+  var done=e.target.closest("[data-done]"), add=e.target.closest("[data-addset]"),
+      del=e.target.closest("[data-delex]"), tip=e.target.closest("[data-rtip]"),
+      skip=e.target.closest("[data-skiprest]");
+  if(done){
+    var a=done.dataset.done.split("-"), set=S.workout.exercises[a[0]].sets[a[1]];
+    set.done=!set.done; renderRecord();
+    if(set.done)startRest(a[0]);
+  }
+  if(add){S.workout.exercises[add.dataset.addset].sets.push({kg:"",reps:"",done:false});renderRecord()}
+  if(del){
+    var ei=del.dataset.delex, name=S.workout.exercises[ei].name;
+    confirmModal("删除「"+name+"」？","该动作已记录的组数将一并删除，此操作不可恢复。","删除动作",function(){
+      S.workout.exercises.splice(ei,1);renderRecord();toast("已删除「"+name+"」");
+    });
+  }
+  if(tip){var x=S.workout.exercises[tip.dataset.rtip];openDrawer(x.name,x.tip)}
+  if(skip){clearInterval(restTimer);$("rest-"+skip.dataset.skiprest).classList.remove("show")}
+});
+$("rec-quit").onclick=function(){
+  if(!S.workout){goPage("home");return}
+  confirmModal("结束本次训练？","未保存的内容将作为草稿保留，下次进入可继续。","结束并保留草稿",function(){
+    goPage("home");toast("草稿已保留");
+  },false);
+};
+$("draft-drop").onclick=function(){
+  confirmModal("放弃草稿？","草稿中未保存的记录将丢失，此操作不可恢复。","放弃草稿",function(){
+    S.workout=null;$("draft-banner").classList.remove("show");renderAll();toast("草稿已放弃");
+  });
+};
+function saveWorkout(){
+  if(!S.workout)return;
+  if(doneSets()===0){toast("先完成至少一组再保存");return}
+  var btn=$("rec-save"); btn.disabled=true; btn.textContent="保存中…";
+  setTimeout(function(){
+    btn.disabled=false; btn.textContent="保存训练";
+    if(S.saveFailOnce){
+      S.saveFailOnce=false; syncDemoBtns();
+      $("savefail-banner").classList.add("show"); toast("保存失败，请重试");
+      return;
+    }
+    $("savefail-banner").classList.remove("show");
+    var mins=Math.max(1,Math.round((Date.now()-S.workout.startedAt)/60000));
+    S.history.unshift({id:"h"+Date.now(),date:"今天",plan:planById(S.workout.planId).name,
+      volume:workoutVolume(),sets:doneSets(),mins:mins});
+    S.weekDone[1]=true; S.workout=null;
+    $("draft-banner").classList.remove("show");
+    toast("已保存，统计已更新"); goPage("stats");
+  },600);
+}
+$("rec-save").onclick=saveWorkout;
+$("save-retry").onclick=saveWorkout;
+
+/* ================= 统计 ================= */
+function renderStats(){
+  var body=$("stats-body"), h=history();
+  if(S.loadMode==="loading"){
+    body.innerHTML='<div class="skel"><div style="width:90%"></div><div style="width:60%"></div></div>'+
+                   '<div class="skel"><div style="width:80%"></div><div style="width:80%"></div><div style="width:50%"></div></div>';
+    return;
+  }
+  if(S.loadMode==="fail"){
+    body.innerHTML='<div class="card empty"><div class="ic">⚠</div><div class="t">加载失败</div>'+
+      '<p class="small">检查网络后重试，已保存的记录不受影响。</p>'+
+      '<button class="btn btn-secondary" id="stats-retry">重新加载</button></div>';
+    $("stats-retry").onclick=function(){S.loadMode="ok";syncDemoBtns();renderAll();toast("已重新加载")};
+    return;
+  }
+  if(!h.length){
+    body.innerHTML='<div class="card empty"><div class="ic">▥</div><div class="t">还没有训练记录</div>'+
+      '<p class="small">完成第一次训练后，这里会显示次数、训练量趋势和历史。</p>'+
+      '<button class="btn btn-primary" id="stats-start">去开始第一次训练</button></div>';
+    $("stats-start").onclick=function(){goPage("plan")};
+    return;
+  }
+  var weekCount=S.weekDone.filter(Boolean).length;
+  var weekVol=h.slice(0,3).reduce(function(a,r){return a+r.volume},0);
+  var barsData=[0,0,7960,0,8420,0,0]; // 虚构近7天，周二为今天
+  if(h[0].date==="今天")barsData[1]=h[0].volume;
+  var max=Math.max.apply(null,barsData.concat([1]));
+  var labels=["四","五","六","日","一","二","三"];
+  var bars=barsData.map(function(v,i){
+    var hot=v===max&&v>0;
+    return '<div class="bar'+(hot?" hot":"")+'"><span class="v num">'+(v?fmt(v):"")+'</span>'+
+      '<div class="col" style="height:'+Math.max(3,Math.round(v/max*72))+'px"></div>'+
+      '<span class="d">'+labels[i]+"</span></div>";
+  }).join("");
+  body.innerHTML=
+    '<div class="card overview">'+
+      '<div><div class="n num">'+weekCount+'</div><div class="caption">本周次数</div></div>'+
+      '<div><div class="n num">'+fmt(weekVol)+'</div><div class="caption">近3次训练量 kg</div></div>'+
+      '<div><div class="n num">2</div><div class="caption">连续周数</div></div></div>'+
+    '<div class="chips"><button class="chip sel">近 7 天</button><button class="chip" id="range30">近 30 天</button></div>'+
+    '<div class="card"><div class="h2">训练量趋势</div><div class="bars">'+bars+"</div>"+
+      '<p class="small">近 7 天训练 '+weekCount+' 次，单次最高训练量 '+fmt(max)+' kg。</p></div>'+
+    '<div class="h2" style="margin:18px 0 10px">历史记录</div>'+
+    '<div class="card" style="padding-top:4px;padding-bottom:4px">'+h.map(function(r){
+      return '<div class="rowline"><span>'+r.date+'<span class="small"> · '+r.sets+' 组 · '+r.mins+' 分钟</span></span>'+
+        '<span style="display:flex;align-items:center;gap:4px"><span class="num">'+fmt(r.volume)+' kg</span>'+
+        '<button class="textbtn danger" data-delhist="'+r.id+'">删除</button></span></div>';
+    }).join("")+"</div>";
+  $("range30").onclick=function(){toast("原型仅演示近 7 天")};
+}
+$("stats-body").addEventListener("click",function(e){
+  var d=e.target.closest("[data-delhist]"); if(!d)return;
+  var rec=S.history.filter(function(r){return r.id===d.dataset.delhist})[0];
+  confirmModal("删除这条训练记录？",
+    "将删除 "+rec.date+" 的训练记录（"+fmt(rec.volume)+" kg），删除后统计将同步更新，此操作不可恢复。",
+    "删除记录",function(){
+      S.history=S.history.filter(function(r){return r.id!==rec.id});
+      toast("已删除，统计已更新"); renderAll();
+    });
+});
+
+/* ================= 个人中心 ================= */
+function cycleSetting(key,options,label,el){
+  var i=options.indexOf(S[key]); S[key]=options[(i+1)%options.length];
+  el.textContent=(key==="restSec"?S[key]+" 秒":S[key])+" ›";
+  toast(label+"已设为 "+(key==="restSec"?S[key]+" 秒":S[key]));
+  renderAll();
+}
+$("set-goal").onclick=function(){cycleSetting("goal",GOALS,"训练目标",this)};
+$("set-gear").onclick=function(){cycleSetting("gear",["健身房","哑铃","自重"],"器械条件",this)};
+$("set-rest").onclick=function(){cycleSetting("restSec",[60,90,120],"默认休息时长",this)};
+$("set-plan").onclick=function(){goPage("plan")};
+$("wipe-btn").onclick=function(){
+  confirmModal("删除全部记录？","全部训练历史将被删除，统计清零，此操作不可恢复。","继续删除",function(){
+    confirmModal("再次确认","真的要删除全部记录吗？删除后无法找回。","确认删除全部",function(){
+      S.history=[];S.weekDone=[false,false,false,false,false,false,false];
+      toast("全部记录已删除");renderAll();
+    });
+  });
+};
+function renderMe(){
+  $("me-goal").textContent="目标 · "+S.goal;
+  $("set-goal").textContent=S.goal+" ›";
+  $("set-gear").textContent=S.gear+" ›";
+  $("set-rest").textContent=S.restSec+" 秒 ›";
+}
+
+/* ================= 演示开关 ================= */
+function syncDemoBtns(){
+  $("demo-empty").classList.toggle("on",S.emptyMode);
+  $("demo-loading").classList.toggle("on",S.loadMode==="loading");
+  $("demo-fail").classList.toggle("on",S.loadMode==="fail");
+  $("demo-savefail").classList.toggle("on",S.saveFailOnce);
+}
+$("demo-onboard").onclick=function(){$("onboard").classList.add("show")};
+$("onboard-ok").onclick=function(){$("onboard").classList.remove("show");goPage("plan");toast("先选择你的训练目标")};
+$("demo-empty").onclick=function(){S.emptyMode=!S.emptyMode;syncDemoBtns();renderAll()};
+$("demo-loading").onclick=function(){S.loadMode=S.loadMode==="loading"?"ok":"loading";syncDemoBtns();renderAll()};
+$("demo-fail").onclick=function(){S.loadMode=S.loadMode==="fail"?"ok":"fail";syncDemoBtns();renderAll()};
+$("demo-savefail").onclick=function(){S.saveFailOnce=!S.saveFailOnce;syncDemoBtns();
+  toast(S.saveFailOnce?"下一次保存将模拟失败":"已取消保存失败模拟")};
+$("demo-draft").onclick=function(){
+  if(!S.workout){
+    startWorkout(S.currentPlanId);
+    S.workout.exercises[0].sets[0]={kg:"60",reps:"10",done:true};
+    S.workout.exercises[0].sets[1]={kg:"60",reps:"8",done:false};
+  }else{goPage("record")}
+  $("draft-banner").classList.add("show"); renderRecord();
+  toast("已模拟草稿恢复");
+};
+$("demo-delete").onclick=function(){
+  goPage("stats");
+  confirmModal("删除这条训练记录？","将删除 12月27日 的训练记录（8,420 kg），删除后统计将同步更新，此操作不可恢复。",
+    "删除记录",function(){toast("演示：未真的删除，点历史行右侧「删除」可实际删除")});
+};
+$("demo-reset").onclick=function(){
+  resetState(); expandedPlan=null;
+  $("draft-banner").classList.remove("show");
+  $("savefail-banner").classList.remove("show");
+  syncDemoBtns(); goPage("home"); toast("演示数据已重置");
+};
+
+function renderAll(){renderHome();renderPlan();renderRecord();renderStats();renderMe()}
+syncDemoBtns(); renderAll();
+</script>
+</body>
+</html>
