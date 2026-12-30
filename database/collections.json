@@ -53,6 +53,8 @@
         "_id": "u_<openid>",
         "owner": "openid（云函数从登录上下文写入，不读取客户端传入值）",
         "challengeId": "挑战标识",
+        "cycleSeq": "周期序号：首次加入 0，每次重开 +1",
+        "cycleId": "周期标识：c_<startDate>_s<cycleSeq>，用于隔离不同周期的打卡日志",
         "startedAt": "加入开赛时间戳（毫秒）",
         "startDate": "开赛日（UTC+8，YYYY-MM-DD）",
         "endDate": "结束日（startDate + 6 天）",
@@ -82,11 +84,12 @@
     },
     {
       "name": "workoutLogs",
-      "description": "打卡记录：_id = 'w_' + challengeId + '_' + openid + '_d' + dayIndex，按天唯一（重复打卡/重复补卡幂等）；仅云函数可写，客户端直连读写拒绝",
+      "description": "打卡记录：_id = 'w_' + challengeId + '_' + cycleId + '_' + openid + '_d' + dayIndex，按周期+天唯一（重开不冲突，重复打卡/重复补卡幂等）；仅云函数可写，客户端直连读写拒绝",
       "fields": {
-        "_id": "w_<challengeId>_<openid>_d<dayIndex>",
+        "_id": "w_<challengeId>_<cycleId>_<openid>_d<dayIndex>",
         "owner": "openid（服务端写入）",
         "challengeId": "挑战标识",
+        "cycleId": "所属周期标识（与 userProgress.cycleId 一致）",
         "dayIndex": "第几天：1–7",
         "date": "该天对应的 UTC+8 日期（YYYY-MM-DD）",
         "isMakeup": "是否补卡（布尔）：false=真实打卡，true=补卡",
@@ -99,13 +102,14 @@
       },
       "indexes": [
         {
-          "name": "owner_challenge_completedAt",
+          "name": "owner_challenge_cycle_completedAt",
           "fields": [
             { "field": "owner", "order": "asc" },
             { "field": "challengeId", "order": "asc" },
+            { "field": "cycleId", "order": "asc" },
             { "field": "completedAt", "order": "desc" }
           ],
-          "purpose": "按用户读取打卡记录并按完成时间倒序"
+          "purpose": "按用户与当前周期读取打卡记录并按完成时间倒序"
         }
       ]
     }

@@ -1,7 +1,7 @@
 # 测试记录
 
 - 日期：2026-12-30
-- 分支：`feature/implementation`（基于 `6c07f25`，Issue #4 实现）
+- 分支：`feature/implementation`（基于 `6c07f25`，Issue #4 实现 + P1 修复）
 - 环境：Linux 沙箱（Ubuntu 22.04）、Node.js **v22.22.3**、npm 12.2.1；**无微信开发者工具、无真实 AppID、无云环境与测试账号**。
 - 测试范围：Node 环境下的自动化测试（UTC+8 日期、双指标进度逻辑、云函数服务与幂等、提醒服务、4 个页面逻辑、云调用封装、UI/文案/配置规则）与工程静态检查。
 - **未执行**：微信开发者工具编译与渲染、真机运行、真实微信登录与 OPENID、真实云数据库/云函数联调、真实订阅消息发送与定时触发器触发（详见 §6）。本记录不把 Node 测试当作真机结果。
@@ -11,7 +11,7 @@
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 工程静态检查 | `npm run check` | 通过：0 错误，0 警告（`{"json":16,"wxml":4,"wxss":5,"js":32,"pages":4}`） |
-| 自动化测试 | `npm test` | 10 个测试文件、**77 个用例全部通过**，0 失败（约 0.2s） |
+| 自动化测试 | `npm test` | 10 个测试文件、**83 个用例全部通过**，0 失败（约 0.2s） |
 | 一键校验 | `npm run verify` | 通过（静态检查 + 全部测试） |
 
 ## 2. 复现方式
@@ -36,10 +36,10 @@ npm run verify
 测试实际输出末尾：
 
 ```text
-1..77
-# tests 77
+1..83
+# tests 83
 # suites 0
-# pass 77
+# pass 83
 # fail 0
 # cancelled 0
 # skipped 0
@@ -52,15 +52,15 @@ npm run verify
 | --- | --- | --- |
 | `tests/date.test.js` | 4 | 4 |
 | `tests/progress-logic.test.js` | 6 | 6 |
-| `tests/service.test.js` | 15 | 15 |
-| `tests/reminder.test.js` | 10 | 10 |
+| `tests/service.test.js` | 18 | 18 |
+| `tests/reminder.test.js` | 13 | 13 |
 | `tests/home-page.test.js` | 10 | 10 |
 | `tests/training-page.test.js` | 8 | 8 |
 | `tests/progress-page.test.js` | 6 | 6 |
 | `tests/complete-page.test.js` | 6 | 6 |
 | `tests/cloud.test.js` | 5 | 5 |
 | `tests/ui-rules.test.js` | 7 | 7 |
-| 合计 | **77** | **77** |
+| 合计 | **83** | **83** |
 
 ## 3. 自动化测试覆盖明细
 
@@ -89,8 +89,10 @@ npm run verify
 - 补卡上限：补满 3 次后第 4 次 `MAKEUP_LIMIT_REACHED`；上限用完后仍可正常打卡。
 - 跨越 UTC+8 零点：23:59 仍属当天、00:01 进入次日；手机 dayIndex 校验；12-30 未打卡、12-31 零点后补 12-30 的卡 → 累计 1、连续 0。
 - 完成与结算：连续 7 天打卡 → completed、双指标 7；完成后 checkin/makeup 抛 `CHALLENGE_FINISHED`；漏第 6 天后第 7 天打卡再补第 6 天 → 累计 7、completed、连续 1。
-- 周期结束：超过 endDate `getProgress` 刷新为 expired、`todayIndex:null`、漏签天为 missed；checkin/makeup 抛 `CHALLENGE_ENDED`；再次加入不自动重开；显式 `restartChallenge` 开启新周期并清空旧记录。
-- `restartChallenge`：进行中调用返回 duplicate 不重置；完成后调用重置并清空本人旧日志；紧接再次调用不二次重置；不影响其他用户数据。
+- 周期结束：超过 endDate `getProgress` 刷新为 expired、`todayIndex:null`、漏签天为 missed；checkin/makeup 抛 `CHALLENGE_ENDED`；再次加入不自动重开；显式 `restartChallenge` 开启新周期并生成新 `cycleId`。
+- `restartChallenge`：进行中调用返回 duplicate 不重置；完成后调用开启新周期（`cycleSeq+1`、新 `cycleId`）、保留旧周期日志作历史；紧接再次调用不二次重置；不影响其他用户数据。
+- **P1-1 并发事务**：`beforeCommit` 钩子制造真实事务冲突与自动重试，验证「打卡 + 订阅额度」并发两侧写入都不丢失、并发重复打卡只产生 1 条日志（`workoutLogs` 仅 1 条、`completedDays=1`）。
+- **P1-2 周期隔离**：重开后旧/新周期同一 `dayIndex` 的日志 `_id` 不同且共存，新周期 `getProgress` 只返回当前 `cycleId` 的记录。
 - `recordSubscribe`：未加入拒绝；默认 +1、count 1–3 累加、非法值拒绝（0/4/1.5/字符串/null）、封顶 30。
 - 身份隔离：两个 openid 的进度与日志互不可见、互不影响，文档 `_id` 各自独立。
 - 统计与记录一致：打卡 + 补卡 + 重复提交后 `completedDays === logs.length === checkinDates + makeupDates 去重数`。
@@ -108,6 +110,9 @@ npm run verify
 - 非 18/21 点不执行；未配置模板 ID 全部跳过且不报错。
 - 跨日幂等标记：昨天 `lastPreviewDate` 不阻止今天发送；今天已发送则跳过。
 - 额度耗尽：额度 0 时 21:00 不再发送，由页面 `remindFallback` 兜底。
+- **P1-3 发送前落库**：`send` 执行时读取 `userProgress`，断言 `lastPreviewDate` 已写入且 `remindQuota` 已扣减；第一次仍在 `send` 中时并发触发第二次，只有一次占用与发送。
+- **P1-3 扫描分页**：`pageSize:2` 分批扫描 6 条 active 记录，5 条符合条件全部发送、1 条已打卡跳过，无截断。
+- **P1-1/P1-3 跨云函数并发**：提醒原子占用额度与 `challengeService` 打卡事务并发，`checkinDates` 与 `remindQuota` 均不丢失。
 
 ### 3.5 页面逻辑测试（`tests/helpers/page-harness.js` + `tests/helpers/fixtures.js`，mock wx 与 api）
 
@@ -137,12 +142,15 @@ npm run verify
 | 验收场景 | 自动化证据 | 状态 |
 | --- | --- | --- |
 | 重复开赛幂等 | `service.test.js`（joinChallenge 同日/次日重复、restartChallenge 进行中幂等）；`home-page.test.js`（submitting 守卫） | 逻辑层通过；**真实云端待验证** |
-| 重复打卡幂等 | `service.test.js`（checkin duplicate、日志仅 1 条；makeup duplicate 不重复扣次数）；`training-page.test.js`（重复点击守卫、duplicate 提示） | 逻辑层通过；**真实云端/并发待验证** |
+| 重复打卡幂等 | `service.test.js`（checkin duplicate、日志仅 1 条；makeup duplicate 不重复扣次数；并发重复打卡只 1 条日志）；`training-page.test.js`（重复点击守卫、duplicate 提示） | 逻辑层与 mock 并发通过；**真实云端并发待验证** |
+| P1-1 并发写覆盖 | `tests/helpers/db-mock.js` 事务冲突重试；`service.test.js`（打卡+订阅额度并发、并发重复打卡）；`reminder.test.js`（提醒原子占用与打卡事务并发） | 逻辑层通过；**真实云数据库事务待验证** |
+| P1-2 重开日志防冲突 | `service.test.js`（P1-2 周期标识、新旧周期日志 ID 不同且共存） | 逻辑层通过；**真实云端待验证** |
+| P1-3 提醒幂等与分页 | `reminder.test.js`（发送前落库证据、并发触发仅发一次、pageSize:2 分页扫描） | 逻辑层通过；**真实触发器/消息下发待验证** |
 | 跨日补卡口径一致 | `service.test.js`（UTC+8 零点前后、次日补前日卡）；`date.test.js`；`reminder.test.js`（跨日幂等标记） | 逻辑层通过；**真机跨日待验证** |
 | 统计与记录一致 | `service.test.js`（completedDays === logs.length）；`progress-logic.test.js`；`progress-page.test.js`（logCount === completedDays） | 逻辑层通过 |
-| 提醒尽力而为（18:00/21:00、续订、静默、页内兜底） | `reminder.test.js`（10 用例）；`home-page.test.js`（订阅授权/拒绝/未配置、兜底提示）；`service.test.js`（recordSubscribe） | 逻辑层通过；**真实订阅消息与定时触发器待云端验证** |
+| 提醒尽力而为（18:00/21:00、续订、静默、页内兜底） | `reminder.test.js`（13 用例）；`home-page.test.js`（订阅授权/拒绝/未配置、兜底提示）；`service.test.js`（recordSubscribe） | 逻辑层通过；**真实订阅消息与定时触发器待云端验证** |
 | `npm run check` 0 错误 | 本记录 §1 实际输出 0 错误 0 警告 | 通过 |
-| 新增逻辑有测试 | 10 个测试文件 77 个用例全部通过 | 通过 |
+| 新增逻辑有测试 | 10 个测试文件 83 个用例全部通过 | 通过 |
 
 ## 5. 测试过程中发现并修复的问题
 
@@ -150,6 +158,7 @@ npm run verify
 2. **测试用 wx 云调用 mock 写法错误**：`wx.cloud.callFunction` mock 未调用 `opts.success/fail` 导致 Promise 挂起；已修正为回调式 mock（测试代码问题，非产品代码问题）。
 3. **页面按钮文案断言位置修正**：`确认提交补卡`、`查看当天训练` 等文案由页面 JS 动态拼接而非写在 WXML，规则测试改为在对应 JS 文件断言，仍保证 6–8 字。
 4. **测试期望值修正**：`remind.test.js` 中 `scanned` 按 `status=active` 查询结果应为 6 条（原误写 8 条），已修正。
+5. **P1 三项修复**：①事务替代整文档 `set`（冲突自动重试 + 局部 `update`）；②日志 `_id` 增加 `cycleId`，重开保留历史并按周期过滤；③提醒发送前条件原子占位 + 失败回滚 + 分页扫描。配套升级内存 mock 支持事务/原子操作符/skip-limit，并新增 6 个专项用例。
 
 ## 6. 未执行 / 需真机或真实云环境验证的清单
 
@@ -162,7 +171,7 @@ npm run verify
 - 订阅消息：模板申请与审核、字段映射（`thing1`/`thing2`/`time3`）、`cloud.openapi.subscribeMessage.send` 真实返回码（43101 等）、一次性订阅额度与 `remindQuota` 的一致性、`process.env.SUBSCRIBE_TEMPLATE_ID` 读取。
 - `reminderService` 定时触发器真实触发（`0 0 18,21 * * * *`，UTC+8）、微信重复投递场景、`MINIPROGRAM_STATE` 与体验版/正式版接收差异。
 - 真机 18:00 / 21:00 服务通知到达与点击跳转、语音/横幅提醒（未使用）。
-- 云函数并发（同一用户同时重复打卡/补卡）与数据库事务行为：当前仅验证顺序幂等，未验证真实并发。
+- 真实云数据库事务（`db.runTransaction` 在 `wx-server-sdk` 下的快照隔离与冲突重试）与 `where().update()` 原子条件更新行为：本地已用内存 mock 验证并发逻辑，真实云端并发仍需实测。
 - 安全区、字体、触控区 88rpx、对比度等在真实机型上的呈现。
 - 微信小程序的订阅消息授权弹窗（`wx.requestSubscribeMessage`）真机行为与「总是保持以上选择」后的回调。
 
@@ -172,6 +181,6 @@ npm run verify
 
 - 提醒为「尽力而为」：发送失败静默、额度耗尽静默，不保证每日提醒必达。
 - 本地 `remindQuota` 为估算值，可能与微信侧实际订阅额度不一致。
-- 重新开始挑战会清空当前周期全部打卡记录，不保留多周期历史。
+- 重新开始挑战生成新 `cycleId` 开启新周期；旧周期日志保留在数据库中作历史，但不计入新周期统计。
 - 补卡后的连续天数为 0 起算的真实打卡连续，不包含补卡日。
 - 挑战只读配置在数据库为空时回退到 `lib/content.js` 默认 7 天内容。

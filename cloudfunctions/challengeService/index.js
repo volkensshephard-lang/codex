@@ -8,7 +8,7 @@ cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 exports.main = async function (event) {
   let service;
   try {
-    const db = cloud.database();
+    const db = cloud.database({ throwOnNotFound: false });
     const ctx = cloud.getWXContext();
     service = createChallengeService({
       db: db,

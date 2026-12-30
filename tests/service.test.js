@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createChallengeService, progressDocId, logDocId, CHALLENGE_ID } = require('../cloudfunctions/challengeService/service');
+const { createChallengeService, progressDocId, resolveCycle, makeCycleId, logDocId, CHALLENGE_ID } = require('../cloudfunctions/challengeService/service');
 const { createDb } = require('./helpers/db-mock');
 
 // 构造 UTC+8 的本地时间（毫秒时间戳）
@@ -109,8 +109,10 @@ test('checkin：今日打卡写入 WorkoutLog 并更新双指标；重复打卡�
 
   const logIds = Object.keys(db._store.workoutLogs);
   assert.equal(logIds.length, 1);
-  assert.equal(logIds[0], logDocId('user_a', CHALLENGE_ID, 1));
+  assert.equal(logIds[0], logDocId('user_a', CHALLENGE_ID, makeCycleId('2026-12-30', 0), 1));
+  assert.ok(logIds[0].indexOf('c_2026-12-30_s0') >= 0);
   assert.equal(db._store.workoutLogs[logIds[0]].owner, 'user_a');
+  assert.equal(db._store.workoutLogs[logIds[0]].cycleId, 'c_2026-12-30_s0');
   assert.equal(db._store.workoutLogs[logIds[0]].isMakeup, false);
 
   // 重复打卡：duplicate:true，不新增记录、不重复计数
@@ -321,17 +323,21 @@ test('周期结束：超过 endDate 标记 expired，拒绝打卡/补卡，可�
   assert.equal(rejoin.progress.status, 'expired');
   assert.equal(rejoin.progress.startDate, '2026-12-30');
 
-  // 显式重新开始：开启新周期并清空旧记录
+  // 显式重新开始：开启新周期（新 cycleId），旧周期日志保留但不计入新周期
+  const oldCycleId = resolveCycle(db._store.userProgress[progressDocId('user_a')]).cycleId;
   const restarted = await svc.restartChallenge();
   assert.equal(restarted.duplicate, false);
   assert.equal(restarted.restarted, true);
   assert.equal(restarted.progress.status, 'active');
   assert.equal(restarted.progress.startDate, '2027-01-06');
   assert.equal(restarted.progress.endDate, '2027-01-12');
+  assert.equal(restarted.progress.cycleSeq, 1);
+  assert.notEqual(restarted.progress.cycleId, oldCycleId);
   assert.deepEqual(restarted.progress.checkinDates, []);
   assert.deepEqual(restarted.progress.makeupDates, []);
   assert.equal(restarted.logs.length, 0);
-  assert.equal(Object.keys(db._store.workoutLogs).length, 0);
+  assert.equal(Object.keys(db._store.workoutLogs).length, 1); // 旧周期日志作为历史保留
+  assert.equal(Object.keys(db._store.workoutLogs)[0], logDocId('user_a', CHALLENGE_ID, oldCycleId, 1));
 });
 
 test('restartChallenge：仅完成/过期可重开；进行中调用幂等不重置；不影响其他用户', async function () {
@@ -367,11 +373,11 @@ test('restartChallenge：仅完成/过期可重开；进行中调用幂等不重
   assert.equal(again.duplicate, true);
   assert.equal(again.progress.startDate, '2027-01-05');
 
-  // B 的记录不受影响
+  // B 的记录不受影响；A 的旧周期日志保留作历史，新周期只看当前 cycleId
   const bView = await b.getProgress();
   assert.equal(bView.progress.completedDays, 1);
   assert.equal(bView.logs.length, 1);
-  assert.equal(Object.keys(db._store.workoutLogs).length, 1);
+  assert.equal(Object.keys(db._store.workoutLogs).length, 8); // A 旧周期 7 条 + B 1 条
 });
 
 test('recordSubscribe：记录交互中续订的提醒额度，非法入参拒绝，额度封顶', async function () {
@@ -527,6 +533,100 @@ test('读取与写入失败：非「文档不存在」错误统一抛 INTERNAL�
   };
   const svc3 = createChallengeService({ db: setFailDb, openid: 'user_a', now: function () { return clock.t; } });
   await assert.rejects(function () { return svc3.joinChallenge(); }, hasCode('INTERNAL'));
+});
+
+test('P1-1 并发写覆盖：打卡与订阅额度并发提交触发事务冲突重试，两侧写入都不丢失', async function () {
+  const db = createDb();
+  const clock = { t: localTime('2026-12-30', 9, 0) };
+  const svc = makeService(db, 'user_a', clock);
+  await svc.joinChallenge();
+
+  let releaseFirst;
+  const waitFirst = new Promise(function (resolve) { releaseFirst = resolve; });
+  let retries = 0;
+  db._hooks.beforeCommit = async function (attempt, keys) {
+    const hasLog = keys.some(function (k) { return k.indexOf('workoutLogs/') === 0; });
+    if (hasLog && attempt === 0) await waitFirst;
+    if (!hasLog && attempt === 0) releaseFirst();
+    if (hasLog && attempt > 0) retries += 1;
+  };
+
+  const results = await Promise.all([svc.checkin(), svc.recordSubscribe({ count: 2 })]);
+  const checked = results[0];
+  const subscribed = results[1];
+  assert.ok(retries >= 1, '应发生事务冲突并自动重试');
+  assert.equal(checked.duplicate, false);
+  assert.equal(checked.progress.completedDays, 1);
+  assert.equal(checked.progress.remindQuota, 2);
+  assert.equal(subscribed.progress.remindQuota, 2);
+
+  const final = await svc.getProgress();
+  assert.equal(final.progress.completedDays, 1);
+  assert.equal(final.progress.remindQuota, 2);
+  assert.equal(final.logs.length, 1);
+  const progressDoc = db._store.userProgress[progressDocId('user_a')];
+  assert.deepEqual(progressDoc.checkinDates, ['2026-12-30']);
+  assert.equal(progressDoc.remindQuota, 2);
+});
+
+test('P1-1 并发重复打卡：两个并发 checkin 只产生一条日志且计数为 1', async function () {
+  const db = createDb();
+  const clock = { t: localTime('2026-12-30', 9, 0) };
+  const svc = makeService(db, 'user_a', clock);
+  await svc.joinChallenge();
+
+  let releaseFirst;
+  const waitFirst = new Promise(function (resolve) { releaseFirst = resolve; });
+  let first = true;
+  db._hooks.beforeCommit = async function (attempt) {
+    if (first && attempt === 0) {
+      first = false;
+      await waitFirst;
+    } else if (!first && attempt === 0) {
+      releaseFirst();
+    }
+  };
+
+  const results = await Promise.all([svc.checkin(), svc.checkin()]);
+  assert.equal(results.filter(function (r) { return r.duplicate === false; }).length, 1);
+  assert.equal(results.filter(function (r) { return r.duplicate === true; }).length, 1);
+  assert.equal(Object.keys(db._store.workoutLogs).length, 1);
+  assert.equal((await svc.getProgress()).progress.completedDays, 1);
+});
+
+test('P1-2 周期标识：重开后新旧周期同一天日志 ID 不同且互不覆盖', async function () {
+  const db = createDb();
+  const clock = { t: localTime('2026-12-30', 9, 0) };
+  const svc = makeService(db, 'user_a', clock);
+  const joined = await svc.joinChallenge();
+  const oldCycleId = joined.progress.cycleId;
+  assert.equal(oldCycleId, 'c_2026-12-30_s0');
+  await svc.checkin();
+  const oldLogId = logDocId('user_a', CHALLENGE_ID, oldCycleId, 1);
+  assert.ok(db._store.workoutLogs[oldLogId]);
+
+  // 完成 7 天后重开新周期
+  for (let i = 2; i <= 7; i += 1) {
+    clock.t = localTime('2026-12-30', 9, 0) + (i - 1) * 86400000;
+    await svc.checkin();
+  }
+  clock.t = localTime('2027-01-06', 9, 0);
+  const restarted = await svc.restartChallenge();
+  const newCycleId = restarted.progress.cycleId;
+  assert.equal(newCycleId, 'c_2027-01-06_s1');
+  assert.notEqual(newCycleId, oldCycleId);
+  assert.equal(restarted.logs.length, 0);
+
+  const freshCheck = await svc.checkin();
+  assert.equal(freshCheck.duplicate, false);
+  assert.equal(freshCheck.progress.completedDays, 1);
+  assert.equal(freshCheck.logs.length, 1);
+  const newLogId = logDocId('user_a', CHALLENGE_ID, newCycleId, 1);
+  assert.notEqual(newLogId, oldLogId);
+  assert.ok(db._store.workoutLogs[oldLogId], '旧周期日志保留');
+  assert.ok(db._store.workoutLogs[newLogId], '新周期日志独立写入');
+  assert.equal(db._store.workoutLogs[newLogId].cycleId, newCycleId);
+  assert.equal(db._store.workoutLogs[oldLogId].cycleId, oldCycleId);
 });
 
 test('handleAction：动作分发与未知动作错误', async function () {

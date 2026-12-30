@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { runReminder, buildMessage, isExhausted } = require('../cloudfunctions/reminderService/service');
+const { createChallengeService } = require('../cloudfunctions/challengeService/service');
 const { createDb } = require('./helpers/db-mock');
 
 // 2026-12-30 为 UTC+8 的日期
@@ -255,6 +256,107 @@ test('跨日幂等标记：昨天的 lastPreviewDate 不阻止今天发送；今
   assert.equal((await getProgress(db, 'u_prev')).lastPreviewDate, '2026-12-30');
   assert.equal((await getProgress(db, 'u_prev')).remindQuota, 2);
   assert.equal((await getProgress(db, 'u_today')).remindQuota, 3);
+});
+
+test('P1-3 发送前落库：send 执行时幂等标记已写入且额度已扣减，避免重复下发', async function () {
+  const db = createDb();
+  await seedProgress(db, 'u_ok', { remindQuota: 2 });
+  let seen = null;
+  const send = async function (msg) {
+    seen = await getProgress(db, 'u_ok');
+    return { errCode: 0 };
+  };
+
+  const res = await runReminder({ db: db, now: function () { return PREVIEW_AT; }, send: send, templateId: 'tpl_test' });
+  assert.equal(res.sent, 1);
+  assert.equal(seen.lastPreviewDate, '2026-12-30');
+  assert.equal(seen.remindQuota, 1);
+
+  // 发送前落库后，第一次仍在 send 中时第二次触发，也不能重复占用额度与下发
+  let entered;
+  const started = new Promise(function (resolve) { entered = resolve; });
+  let release;
+  const gate = new Promise(function (resolve) { release = resolve; });
+  let calls = 0;
+  const send2 = async function (msg) {
+    calls += 1;
+    entered();
+    await gate;
+    return { errCode: 0 };
+  };
+
+  const db2 = createDb();
+  await seedProgress(db2, 'u_ok', { remindQuota: 2 });
+  const p1 = runReminder({ db: db2, now: function () { return PREVIEW_AT; }, send: send2, templateId: 'tpl_test' });
+  await started;
+  const r2 = await runReminder({ db: db2, now: function () { return PREVIEW_AT; }, send: send2, templateId: 'tpl_test' });
+  release();
+  const r1 = await p1;
+  assert.equal(r1.sent, 1);
+  assert.equal(r2.sent, 0);
+  assert.equal(calls, 1);
+  assert.equal((await getProgress(db2, 'u_ok')).remindQuota, 1);
+});
+
+test('P1-3 扫描分页：按 pageSize 分批覆盖全部 active 用户，不超过一页也正常结束', async function () {
+  const db = createDb();
+  const owners = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'];
+  for (let i = 0; i < owners.length; i += 1) {
+    await seedProgress(db, owners[i], { remindQuota: 1, checkinDates: i === 2 ? ['2026-12-30'] : [] });
+  }
+  const sent = [];
+  const send = async function (msg) {
+    sent.push(msg.touser);
+    return { errCode: 0 };
+  };
+  const res = await runReminder({
+    db: db,
+    now: function () { return PREVIEW_AT; },
+    send: send,
+    templateId: 'tpl_test',
+    pageSize: 2
+  });
+  assert.equal(res.scanned, 6);
+  assert.equal(res.sent, 5);
+  assert.equal(res.skipped, 1);
+  assert.equal(sent.length, 5);
+  assert.equal(sent.indexOf('u3'), -1);
+  for (const owner of ['u1', 'u2', 'u4', 'u5', 'u6']) {
+    assert.equal((await getProgress(db, owner)).lastPreviewDate, '2026-12-30');
+  }
+});
+
+test('P1-1/P1-3 跨云函数并发：提醒原子占用额度与打卡事务并发，进度与额度均不丢失', async function () {
+  const db = createDb();
+  const clock = { t: PREVIEW_AT };
+  const svc = createChallengeService({ db: db, openid: 'u_ok', now: function () { return clock.t; } });
+  await svc.joinChallenge();
+  await db.collection('userProgress').doc('u_u_ok').update({ data: { remindQuota: 2 } });
+
+  let release;
+  const wait = new Promise(function (resolve) { release = resolve; });
+  let first = true;
+  db._hooks.beforeCommit = async function (attempt, keys) {
+    if (keys.some(function (k) { return k.indexOf('workoutLogs/') === 0; }) && attempt === 0 && first) {
+      first = false;
+      await wait;
+    }
+  };
+  const send = async function () {
+    release();
+    return { errCode: 0 };
+  };
+
+  const results = await Promise.all([
+    svc.checkin(),
+    runReminder({ db: db, now: function () { return clock.t; }, send: send, templateId: 'tpl_test' })
+  ]);
+  assert.equal(results[0].duplicate, false);
+  assert.equal(results[1].sent, 1);
+  const doc = await getProgress(db, 'u_ok');
+  assert.deepEqual(doc.checkinDates, ['2026-12-30']);
+  assert.equal(doc.remindQuota, 1);
+  assert.equal(doc.lastPreviewDate, '2026-12-30');
 });
 
 test('额度耗尽静默：额度 0 不再发送，页面以 remindFallback 做兜底', async function () {

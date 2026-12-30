@@ -1,6 +1,6 @@
 # Issue #4 定稿口径与实现对照
 
-来源：GitHub Issue #4《[实现] 7天新手挑战：加入即开赛/补卡3次不计连续/提醒尽力而为》（陈总 2026-12-30 定稿）。
+来源：GitHub Issue #4《[实现] 7天新手挑战：加入即开赛/补卡3次不计连续/提醒尽力而为》（陈总 2026-12-30 定稿）；陈总已确认放弃并删除早期五页「训练记录」v1 方案，仅保留 7 天新手挑战，并定稿三项 P1 修复（事务/原子更新防并发覆盖、重开日志 ID 含周期标识、提醒发送前占位与分页扫描）。
 
 ## 1. 定稿口径
 
@@ -27,7 +27,7 @@
 
 ### 2.2 打卡与补卡
 
-- 打卡只能打「今天」；写入 `workoutLogs`，`_id = w_<challengeId>_<openid>_d<dayIndex>`（按天唯一）。
+- 打卡只能打「今天」；写入 `workoutLogs`，`_id = w_<challengeId>_<cycleId>_<openid>_d<dayIndex>`（按周期+天唯一）。
 - 补卡只能补「严格早于今天」的漏签天；不能补今天、不能补未来、不能补已打卡的天。
 - 补卡上限 3 次/周期，第 4 次返回 `MAKEUP_LIMIT_REACHED`。
 - 重复打卡 / 重复补卡返回 `ok` 且 `duplicate: true`，不新增记录、不重复计数、不重复消耗补卡次数。
@@ -35,15 +35,15 @@
 
 ### 2.3 重新开始
 
-- 仅 `completed` / `expired` 的挑战允许重新开始：清空旧 `workoutLogs` 与进度，以今天为新 `startDate` 开启新周期。
+- 仅 `completed` / `expired` 的挑战允许重新开始：`cycleSeq + 1` 生成新 `cycleId`，以今天为新 `startDate` 开启新周期；旧周期 `workoutLogs` 保留作历史并按 `cycleId` 过滤，不参与新周期统计。
 - 进行中的挑战调用 `restartChallenge` 返回 `duplicate: true`，不会重置；`joinChallenge` 对已有进度（含完成/过期）也直接返回现状，不自动重开。
 
 ### 2.4 提醒（尽力而为）
 
 - `reminderService` 由云函数定时触发器每日 `18:00`、`21:00`（UTC+8）各触发一次，按触发小时决定发送 `preview`（预告）或 `urge`（催办）。
-- 触发时扫描 `userProgress` 中 `status = active` 的用户，依次排除：周期外、今日已打卡/已补卡、当日已发送同类型提醒、额度 ≤ 0。
-- 发送成功：`lastPreviewDate` / `lastUrgeDate` 记为今天，`remindQuota - 1`。重复触发幂等。
-- 发送失败：不抛错、不中断其他用户；`43101`/拒绝类错误把 `remindQuota` 清零，其余错误保留额度；均写入 `remindLastError`。
+- 按 `_id` 升序 `skip/limit` 分页扫描 `userProgress` 中 `status = active` 的用户（默认每页 100 条），依次排除：周期外、今日已打卡/已补卡、当日已发送同类型提醒、额度 ≤ 0。
+- **发送前占位**：使用条件原子更新（`where` + `_.neq` / `_.gt` / `_.nin` / `_.inc`）先写入 `lastPreviewDate` / `lastUrgeDate` 并扣减 `remindQuota`，仅当 `stats.updated === 1` 才发送；重复或并发触发只有一次占位成功。
+- 发送失败：不抛错、不中断其他用户；回滚幂等标记，`43101`/拒绝类错误把 `remindQuota` 清零，其余错误归还 1 次额度；均写入 `remindLastError`。
 - 页内兜底：`progress.remindFallback = active && 今日未打卡 && remindQuota <= 0`，首页展示「今日提醒未送达」提示卡。
 - 额度来源：客户端在点击「开启每日提醒」或「完成今日打卡」时同步调用 `wx.requestSubscribeMessage`（一次性订阅），授权成功后调用 `recordSubscribe` 登记 +1 额度。
 
@@ -72,7 +72,10 @@
 | 跨日补卡口径一致 | `tests/service.test.js`：UTC+8 零点前后日期切换、12-30 漏签 12-31 补卡；`tests/date.test.js` 零点切分；`tests/reminder.test.js` 跨日幂等标记 |
 | 统计与记录一致 | `tests/service.test.js`、`tests/progress-logic.test.js`、`tests/progress-page.test.js`：`completedDays === logs.length`、`logCount === completedDays` |
 | `npm run check` 0 错误 | 静态检查实际输出 0 错误 0 警告 |
-| 新增逻辑有测试 | 10 个测试文件、77 个用例全部通过（日期/进度/服务/提醒/四页页面逻辑/UI 规则/云调用） |
+| P1-1 并发写覆盖 | `tests/service.test.js`、`tests/reminder.test.js`、`tests/helpers/db-mock.js`：事务冲突重试 + 局部 `update` + 提醒条件原子更新 |
+| P1-2 重开日志防冲突 | `tests/service.test.js`：新旧周期日志 `_id` 含不同 `cycleId`，共存且互不覆盖 |
+| P1-3 提醒幂等与分页 | `tests/reminder.test.js`：发送前落库证据、并发触发仅发一次、`pageSize:2` 分页扫描 |
+| 新增逻辑有测试 | 10 个测试文件、83 个用例全部通过（日期/进度/服务/提醒/四页页面逻辑/UI 规则/云调用） |
 
 ## 5. 未在本地验证（需真实环境）
 
@@ -81,4 +84,4 @@
 - 真实微信身份与云函数 `OPENID` 隔离（当前用 mock 覆盖）。
 - 真实订阅消息模板申请与下发（模板审核、字段映射、`cloud.openapi.subscribeMessage.send` 返回码）；微信侧一次性订阅额度不受本仓库 `remindQuota` 完全控制，仅作尽力而为估算。
 - 定时触发器的真实触发与重复投递（当前以同一时间戳重复调用模拟幂等）。
-- 并发重复请求（当前仅验证顺序幂等；生产环境可由「按天唯一 `_id` + 以最后写入的相同内容覆盖」保证同一结果）。
+- 真实云数据库事务与原子条件更新在并发下的行为（本地已用内存 mock 验证冲突重试与幂等占位，真实云端并发仍需实测）。
