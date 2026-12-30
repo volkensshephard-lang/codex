@@ -1,20 +1,9 @@
 {
   "description": "7天·动起来 健身新手挑战小程序（Issue #4）",
-  "packOptions": {
-    "ignore": [],
-    "include": []
-  },
-  "setting": {
-    "bundle": false,
-    "es6": true,
-    "enhance": true,
-    "minified": true,
-    "postcss": true,
-    "urlCheck": true,
-    "ignoreUploadUnusedFiles": true
-  },
+  "packOptions": {"ignore": [], "include": []},
+  "setting": {"bundle": false, "es6": true, "enhance": true, "minified": true, "postcss": true, "urlCheck": true, "ignoreUploadUnusedFiles": true},
   "compileType": "miniprogram",
-  "appid": "touristappid",
+  "appid": "wxdc856297bcc39d8c",
   "projectname": "fitness-7day-challenge",
   "miniprogramRoot": "miniprogram/",
   "cloudfunctionRoot": "cloudfunctions/"
