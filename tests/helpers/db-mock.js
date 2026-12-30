@@ -1,6 +1,8 @@
 'use strict';
 
-// 内存版云数据库 mock：覆盖 workoutService 用到的 doc().get/set/update/remove 与 where().orderBy().limit().get/remove
+// 内存版云数据库 mock：
+// 覆盖 challengeService / reminderService 用到的 doc().get/set/remove、
+// where().orderBy().limit().get()/remove()。
 
 function clone(value) {
   return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
@@ -24,7 +26,7 @@ function createDb() {
     const state = { orderBy: null, limit: null };
     const q = {
       orderBy: function (field, dir) {
-        state.orderBy = { field: field, dir: dir === 'desc' ? -1 : 1 };
+        state.orderBy = { field: field, dir: String(dir || 'asc').toLowerCase() === 'desc' ? -1 : 1 };
         return q;
       },
       limit: function (n) {
@@ -85,6 +87,7 @@ function createDb() {
               const doc = coll(name)[id];
               if (!doc) {
                 const e = new Error('document not exists');
+                e.errCode = -1;
                 throw e;
               }
               Object.assign(coll(name)[id], clone((opts && opts.data) || {}));
@@ -93,6 +96,7 @@ function createDb() {
             remove: async function () {
               if (!coll(name)[id]) {
                 const e = new Error('document not exists');
+                e.errCode = -1;
                 throw e;
               }
               delete coll(name)[id];

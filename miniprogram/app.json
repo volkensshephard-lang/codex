@@ -1,48 +1,16 @@
 {
   "pages": [
     "pages/home/home",
-    "pages/plan/plan",
-    "pages/record/record",
-    "pages/stats/stats",
-    "pages/me/me",
-    "pages/onboarding/onboarding",
-    "pages/history-detail/history-detail"
+    "pages/training/training",
+    "pages/progress/progress",
+    "pages/complete/complete"
   ],
   "window": {
-    "navigationBarTitleText": "健身训练",
-    "navigationBarBackgroundColor": "#0C100D",
-    "navigationBarTextStyle": "white",
-    "backgroundColor": "#0C100D",
-    "backgroundTextStyle": "light"
-  },
-  "tabBar": {
-    "custom": true,
-    "color": "#8A968A",
-    "selectedColor": "#9BE816",
-    "backgroundColor": "#161C17",
-    "borderStyle": "white",
-    "list": [
-      {
-        "pagePath": "pages/home/home",
-        "text": "首页"
-      },
-      {
-        "pagePath": "pages/plan/plan",
-        "text": "计划"
-      },
-      {
-        "pagePath": "pages/record/record",
-        "text": "记录"
-      },
-      {
-        "pagePath": "pages/stats/stats",
-        "text": "统计"
-      },
-      {
-        "pagePath": "pages/me/me",
-        "text": "我的"
-      }
-    ]
+    "navigationBarTitleText": "7天·动起来",
+    "navigationBarBackgroundColor": "#FFFFFF",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#FFFFFF",
+    "backgroundTextStyle": "dark"
   },
   "style": "v2",
   "sitemapLocation": "sitemap.json",

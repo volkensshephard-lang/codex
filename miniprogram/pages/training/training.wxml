@@ -1,0 +1,79 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="skeleton-wrap">
+    <view class="skeleton-card">
+      <view class="sk-bar"></view>
+      <view class="sk-bar"></view>
+      <view class="sk-bar sk-bar-last"></view>
+    </view>
+  </view>
+
+  <view wx:elif="{{error}}" class="empty">
+    <view class="empty-title">加载失败，请重试</view>
+    <view class="empty-desc">{{error}}</view>
+    <view class="btn btn-primary btn-full" bindtap="onRetry">立即重试加载</view>
+  </view>
+
+  <view wx:elif="{{!joined}}" class="empty">
+    <view class="empty-title">还没有加入挑战</view>
+    <view class="empty-desc">先在首页加入 7 天新手挑战，再开始今天的训练。</view>
+    <view class="btn btn-primary btn-full" bindtap="onBack">返回挑战首页</view>
+  </view>
+
+  <block wx:else>
+    <view class="hero">
+      <view class="hero-title">第 {{day.dayIndex}} 天 · {{day.title}}</view>
+      <view class="hero-slogan">{{day.focus}} · 约 {{day.durationMin}} 分钟<text wx:if="{{dateText}}"> · {{dateText}}</text></view>
+    </view>
+
+    <view class="card">
+      <view class="flex-between mb-16">
+        <view class="h2">今日动作清单</view>
+        <view class="tag {{mode === 'done' ? 'tag-orange' : mode === 'makeup' ? 'tag-blue' : ''}}">{{statusText}}</view>
+      </view>
+      <view wx:for="{{day.exercises}}" wx:key="key" class="ex-row">
+        <view class="ex-head">
+          <view class="body-strong">{{item.name}}</view>
+          <view class="tag tag-orange">{{item.targetText}}</view>
+        </view>
+        <view class="small mt-8">{{item.tip}}</view>
+      </view>
+    </view>
+
+    <view class="card-soft">
+      <view class="body-strong">今日小贴士</view>
+      <view class="small mt-8">{{day.tip}}</view>
+      <view class="caption mt-8">量力而行，如有不适请立即停止。</view>
+    </view>
+
+    <view wx:if="{{mode === 'checkin'}}" class="card-blue">
+      <view class="body-strong">完成今日打卡</view>
+      <view class="small mt-8">完成上面所有动作后点击下方按钮，打卡计入累计完成天数与连续天数。</view>
+    </view>
+
+    <view wx:if="{{mode === 'makeup'}}" class="card-blue">
+      <view class="body-strong">补卡说明</view>
+      <view class="small mt-8">补卡计入累计完成天数，不计入连续天数；本周期补卡剩余 {{makeupLeft}} 次（已用 {{makeupUsed}}/{{makeupLimit}}）。</view>
+    </view>
+
+    <view wx:if="{{mode === 'done'}}" class="card-soft">
+      <view class="body-strong">这一天已完成</view>
+      <view class="small mt-8">当前状态：{{statusText}}，无需重复操作。</view>
+    </view>
+
+    <view wx:if="{{mode === 'upcoming'}}" class="card-blue">
+      <view class="body-strong">这一天还没到</view>
+      <view class="small mt-8">先熟悉动作，到当天再回来完成训练并打卡。</view>
+    </view>
+
+    <view wx:if="{{mode === 'ended'}}" class="card-soft">
+      <view class="body-strong">挑战已结束</view>
+      <view class="small mt-8">这一天未完成，可回到首页查看挑战结果或重新开始挑战。</view>
+    </view>
+
+    <view wx:if="{{mode === 'checkin'}}" class="btn btn-primary btn-full {{submitting ? 'btn-disabled' : ''}}" bindtap="onCheckin">{{submitting ? '正在提交打卡' : '完成今日打卡'}}</view>
+
+    <view wx:if="{{mode === 'makeup'}}" class="btn btn-primary btn-full {{submitting || primaryAction !== 'makeup' ? 'btn-disabled' : ''}}" bindtap="onMakeup">{{submitting ? '正在提交补卡' : primaryLabel}}</view>
+
+    <view class="btn btn-ghost btn-full btn-stack" bindtap="onBack">返回挑战首页</view>
+  </block>
+</view>

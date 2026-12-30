@@ -1,6 +1,8 @@
 'use strict';
 
-// 工程静态检查：JSON 可解析、页面/组件文件齐全、WXML 标签闭合与事件绑定、WXSS 引用、JS 语法、敏感信息
+// 工程静态检查（Issue #4 口径）：
+// JSON 可解析、4 页面文件齐全、WXML 标签闭合与事件绑定、WXSS @import、JS 语法、
+// 云函数与数据库配置、设计令牌、敏感信息扫描。
 // 用法：node scripts/check-project.js
 
 const fs = require('fs');
@@ -12,10 +14,16 @@ const MP = path.join(ROOT, 'miniprogram');
 const FUNCTIONS = path.join(ROOT, 'cloudfunctions');
 const IGNORE_DIRS = ['.git', 'node_modules', 'miniprogram_npm'];
 const VOID_TAGS = ['input', 'image', 'icon', 'br', 'hr', 'import', 'include', 'wxs'];
+const EXPECTED_PAGES = [
+  'pages/home/home',
+  'pages/training/training',
+  'pages/progress/progress',
+  'pages/complete/complete'
+];
 
 const errors = [];
 const warnings = [];
-const stats = { json: 0, wxml: 0, wxss: 0, js: 0, components: 0, pages: 0 };
+const stats = { json: 0, wxml: 0, wxss: 0, js: 0, pages: 0 };
 
 function toRel(p) {
   return path.relative(ROOT, p).split(path.sep).join('/');
@@ -42,11 +50,8 @@ function walk(dir, out) {
   fs.readdirSync(dir, { withFileTypes: true }).forEach(function (entry) {
     const abs = path.join(dir, entry.name);
     if (isIgnored(abs)) return;
-    if (entry.isDirectory()) {
-      walk(abs, out);
-    } else {
-      out.push(abs);
-    }
+    if (entry.isDirectory()) walk(abs, out);
+    else out.push(abs);
   });
   return out;
 }
@@ -85,64 +90,43 @@ jsonFiles.forEach(function (f) {
   jsonCache[f] = readJson(f);
 });
 
-// ---------- 2. app.json 与页面 / tabBar ----------
+// ---------- 2. app.json 与 4 页面 ----------
 const appJsonPath = path.join(MP, 'app.json');
 const appJson = jsonCache[appJsonPath];
 if (!appJson) {
   err('miniprogram/app.json 缺失或无法解析');
 } else {
   const pages = Array.isArray(appJson.pages) ? appJson.pages : [];
-  if (pages.length === 0) err('miniprogram/app.json: pages 为空');
   stats.pages = pages.length;
+  if (pages.length !== EXPECTED_PAGES.length) {
+    err('miniprogram/app.json: 页面数量应为 4（挑战首页/每日训练页/进度页/完成页），实际 ' + pages.length);
+  }
+  EXPECTED_PAGES.forEach(function (p) {
+    if (pages.indexOf(p) < 0) err('miniprogram/app.json: 缺少页面 ' + p);
+  });
   pages.forEach(function (p) {
     const base = path.join(MP, p);
     ['js', 'json', 'wxml', 'wxss'].forEach(function (ext) {
-      if (!exists(base + '.' + ext)) {
-        err('页面 ' + p + ' 缺少 ' + ext + ' 文件');
-      }
+      if (!exists(base + '.' + ext)) err('页面 ' + p + ' 缺少 ' + ext + ' 文件');
     });
     if (exists(base + '.json')) {
       const pageJson = jsonCache[base + '.json'];
-      if (pageJson && pageJson.navigationBarBackgroundColor && pageJson.navigationBarBackgroundColor !== '#0C100D') {
-        warn(p + '.json: 导航栏背景色与设计令牌 #0C100D 不一致');
+      if (pageJson && pageJson.navigationBarBackgroundColor && pageJson.navigationBarBackgroundColor !== '#FFFFFF') {
+        warn(p + '.json: 导航栏背景色与白底设计令牌 #FFFFFF 不一致');
       }
     }
     if (exists(base + '.js')) {
       const js = fs.readFileSync(base + '.js', 'utf8');
-      if (!/\bPage\s*\(/.test(js)) {
-        warn(p + '.js: 未检测到 Page( 定义');
-      }
+      if (!/\bPage\s*\(/.test(js)) warn(p + '.js: 未检测到 Page( 定义');
     }
   });
-
-  const tabBar = appJson.tabBar || {};
-  const tabList = Array.isArray(tabBar.list) ? tabBar.list : [];
-  if (tabBar.custom === true) {
-    const tabDir = path.join(MP, 'custom-tab-bar');
-    ['js', 'json', 'wxml', 'wxss'].forEach(function (ext) {
-      if (!exists(path.join(tabDir, 'index.' + ext))) {
-        err('custom-tab-bar 缺少 index.' + ext);
-      }
-    });
-    const tabJson = jsonCache[path.join(tabDir, 'index.json')];
-    if (!tabJson || tabJson.component !== true) {
-      err('custom-tab-bar/index.json 需声明 "component": true');
-    }
-    if (tabList.length !== 5) {
-      err('tabBar.list 应为 5 项（首页/计划/记录/统计/我的），实际 ' + tabList.length);
-    }
+  const win = appJson.window || {};
+  if (win.navigationBarBackgroundColor !== '#FFFFFF') {
+    warn('miniprogram/app.json: window.navigationBarBackgroundColor 建议为 #FFFFFF');
   }
-  const pageSet = pages.slice();
-  tabList.forEach(function (item) {
-    if (!item.pagePath) {
-      err('tabBar.list 存在缺少 pagePath 的项');
-      return;
-    }
-    if (pageSet.indexOf(item.pagePath) < 0) {
-      err('tabBar.list 的 pagePath 不在 pages 中: ' + item.pagePath);
-    }
-    if (!item.text) err('tabBar.list 的 ' + item.pagePath + ' 缺少 text');
-  });
+  if (appJson.tabBar && appJson.tabBar.list && appJson.tabBar.list.length > 0) {
+    err('miniprogram/app.json: Issue #4 口径为 4 个页面，不配置 tabBar');
+  }
 }
 
 // ---------- 3. usingComponents ----------
@@ -159,14 +143,6 @@ jsonFiles.forEach(function (file) {
     const base = stripExt(resolveComponent(file, target));
     if (!exists(base + '.js') || !exists(base + '.json') || !exists(base + '.wxml')) {
       err(toRel(file) + ': usingComponents["' + alias + '"] 指向的组件缺失文件: ' + target);
-      return;
-    }
-    stats.components += 1;
-    if (exists(base + '.json')) {
-      const compJson = jsonCache[base + '.json'] || readJson(base + '.json');
-      if (compJson && compJson.component !== true) {
-        err(toRel(file) + ': usingComponents["' + alias + '"] 目标 ' + toRel(base) + '.json 未声明 "component": true');
-      }
     }
   });
 });
@@ -180,7 +156,7 @@ wxssFiles.forEach(function (file) {
   let m;
   while ((m = re.exec(text))) {
     const ref = m[1];
-    let base = ref.startsWith('/') ? path.join(MP, ref.slice(1)) : path.resolve(path.dirname(file), ref);
+    const base = ref.startsWith('/') ? path.join(MP, ref.slice(1)) : path.resolve(path.dirname(file), ref);
     if (!exists(base) && !exists(base + '.wxss')) {
       err(toRel(file) + ': @import 路径不存在 - ' + ref);
     }
@@ -190,7 +166,7 @@ wxssFiles.forEach(function (file) {
 // ---------- 5. WXML 检查 ----------
 function findHandler(jsText, name) {
   const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re1 = new RegExp('(^|[^\\w$])' + esc + '\\s*:\\s*(?:async\\s+)?function\\b');
+  const re1 = new RegExp('(^|[^\\w$])' + esc + '\\s*:\\s*(?:async\\s+)?function\\b', 'm');
   const re2 = new RegExp('(^|[^\\w$])' + esc + '\\s*\\(', 'm');
   return re1.test(jsText) || re2.test(jsText);
 }
@@ -235,19 +211,14 @@ function scanWxml(file) {
     if (raw.startsWith('/')) {
       const name = raw.slice(1).trim().split(/\s+/)[0];
       const top = stack.pop();
-      if (!top) {
-        err(rel + ': 多余的闭合标签 </' + name + '>');
-      } else if (top.name !== name) {
-        err(rel + ': 闭合标签 </' + name + '> 与 <' + top.name + '> 不匹配');
-      }
+      if (!top) err(rel + ': 多余的闭合标签 </' + name + '>');
+      else if (top.name !== name) err(rel + ': 闭合标签 </' + name + '> 与 <' + top.name + '> 不匹配');
     } else if (raw) {
       const nameMatch = /^([a-zA-Z][\w-]*)/.exec(raw);
       if (nameMatch) {
         const name = nameMatch[1];
         const selfClose = /\/\s*$/.test(raw);
-        if (!selfClose && VOID_TAGS.indexOf(name) < 0) {
-          stack.push({ name: name, pos: lt });
-        }
+        if (!selfClose && VOID_TAGS.indexOf(name) < 0) stack.push({ name: name, pos: lt });
         if (/\bwx:for\s*=/.test(raw) && !/\bwx:key\s*=/.test(raw)) {
           warn(rel + ': <' + name + '> 使用 wx:for 但缺少 wx:key');
         }
@@ -263,7 +234,6 @@ function scanWxml(file) {
   if (stack.length > 0) {
     err(rel + ': 存在未闭合标签 <' + stack.map(function (s) { return s.name; }).join('>, <') + '>');
   }
-
   const jsFile = file.replace(/\.wxml$/, '.js');
   if (exists(jsFile)) {
     const jsText = fs.readFileSync(jsFile, 'utf8');
@@ -289,29 +259,59 @@ jsFiles.forEach(function (file) {
   }
 });
 
-// ---------- 7. 云函数与数据库配置 ----------
-const fnIndex = path.join(FUNCTIONS, 'workoutService', 'index.js');
-const fnService = path.join(FUNCTIONS, 'workoutService', 'service.js');
-const fnPkg = path.join(FUNCTIONS, 'workoutService', 'package.json');
-[fnIndex, fnService, fnPkg].forEach(function (f) {
+// ---------- 7. 云函数与数据配置 ----------
+const CHALLENGE_FN = path.join(FUNCTIONS, 'challengeService');
+const REMINDER_FN = path.join(FUNCTIONS, 'reminderService');
+[
+  path.join(CHALLENGE_FN, 'index.js'),
+  path.join(CHALLENGE_FN, 'service.js'),
+  path.join(CHALLENGE_FN, 'lib/date.js'),
+  path.join(CHALLENGE_FN, 'lib/progress.js'),
+  path.join(CHALLENGE_FN, 'lib/content.js'),
+  path.join(CHALLENGE_FN, 'package.json'),
+  path.join(REMINDER_FN, 'index.js'),
+  path.join(REMINDER_FN, 'service.js'),
+  path.join(REMINDER_FN, 'lib/date.js'),
+  path.join(REMINDER_FN, 'package.json'),
+  path.join(REMINDER_FN, 'config.json')
+].forEach(function (f) {
   if (!exists(f)) err('云函数文件缺失: ' + toRel(f));
 });
-if (exists(fnPkg)) {
-  const pkg = jsonCache[fnPkg];
+
+if (exists(path.join(CHALLENGE_FN, 'package.json'))) {
+  const pkg = jsonCache[path.join(CHALLENGE_FN, 'package.json')];
   if (pkg && (!pkg.dependencies || !pkg.dependencies['wx-server-sdk'])) {
-    err('cloudfunctions/workoutService/package.json 缺少 wx-server-sdk 依赖');
+    err('cloudfunctions/challengeService/package.json 缺少 wx-server-sdk 依赖');
   }
 }
-if (exists(fnIndex)) {
-  const idx = fs.readFileSync(fnIndex, 'utf8');
-  if (!/getWXContext\s*\(/.test(idx)) {
-    err('cloudfunctions/workoutService/index.js: 未从 cloud.getWXContext() 取微信身份');
-  }
+if (exists(path.join(CHALLENGE_FN, 'index.js'))) {
+  const idx = fs.readFileSync(path.join(CHALLENGE_FN, 'index.js'), 'utf8');
+  if (!/getWXContext\s*\(/.test(idx)) err('cloudfunctions/challengeService/index.js: 未从 cloud.getWXContext() 取微信身份');
 }
-if (exists(fnService)) {
-  const svc = fs.readFileSync(fnService, 'utf8');
+if (exists(path.join(CHALLENGE_FN, 'service.js'))) {
+  const svc = fs.readFileSync(path.join(CHALLENGE_FN, 'service.js'), 'utf8');
   if (/payload\.(owner|openid|OPENID|_openid)/.test(svc)) {
-    err('cloudfunctions/workoutService/service.js: 疑似信任客户端传入的身份字段');
+    err('cloudfunctions/challengeService/service.js: 疑似信任客户端传入的身份字段');
+  }
+}
+if (exists(path.join(REMINDER_FN, 'package.json'))) {
+  const pkg = jsonCache[path.join(REMINDER_FN, 'package.json')];
+  if (pkg && (!pkg.dependencies || !pkg.dependencies['wx-server-sdk'])) {
+    err('cloudfunctions/reminderService/package.json 缺少 wx-server-sdk 依赖');
+  }
+}
+if (exists(path.join(REMINDER_FN, 'index.js'))) {
+  const idx = fs.readFileSync(path.join(REMINDER_FN, 'index.js'), 'utf8');
+  if (!/SUBSCRIBE_TEMPLATE_ID/.test(idx)) err('cloudfunctions/reminderService/index.js: 未通过环境变量读取订阅消息模板 ID');
+  if (/templateId\s*:\s*['"][^'"]+['"]/.test(idx)) err('cloudfunctions/reminderService/index.js: 不应硬编码订阅消息模板 ID');
+}
+if (exists(path.join(REMINDER_FN, 'config.json'))) {
+  const cfg = jsonCache[path.join(REMINDER_FN, 'config.json')];
+  const trigger = cfg && Array.isArray(cfg.triggers) ? cfg.triggers[0] : null;
+  if (!trigger || trigger.type !== 'timer') {
+    err('cloudfunctions/reminderService/config.json: 缺少 timer 类型触发器配置');
+  } else if (!/18/.test(trigger.config) || !/21/.test(trigger.config)) {
+    err('cloudfunctions/reminderService/config.json: 定时触发器需包含 18:00 与 21:00（实际 ' + trigger.config + '）');
   }
 }
 
@@ -323,18 +323,35 @@ if (!exists(dbConfigPath)) {
   if (dbConfig) {
     const cols = Array.isArray(dbConfig.collections) ? dbConfig.collections : [];
     const names = cols.map(function (c) { return c.name; });
-    ['users', 'workouts'].forEach(function (need) {
+    ['challenges', 'challengeDays', 'userProgress', 'workoutLogs'].forEach(function (need) {
       if (names.indexOf(need) < 0) err('database/collections.json 缺少集合配置: ' + need);
     });
     cols.forEach(function (c) {
       if (!c.securityRule || typeof c.securityRule.read === 'undefined' || typeof c.securityRule.write === 'undefined') {
         err('database/collections.json: 集合 ' + c.name + ' 缺少 securityRule');
+        return;
+      }
+      if (c.name === 'userProgress' || c.name === 'workoutLogs') {
+        if (c.securityRule.read !== false || c.securityRule.write !== false) {
+          err('database/collections.json: 集合 ' + c.name + ' 必须拒绝客户端直连读写（read:false, write:false）');
+        }
+      }
+      if (c.name === 'challenges' || c.name === 'challengeDays') {
+        if (c.securityRule.write !== false) {
+          err('database/collections.json: 只读配置集合 ' + c.name + ' 的 write 必须为 false');
+        }
       }
     });
   }
 }
 
-// ---------- 8. 工程配置与交付文件 ----------
+['challenges.json', 'challengeDays.json'].forEach(function (name) {
+  const seedPath = path.join(ROOT, 'database', 'seeds', name);
+  if (!exists(seedPath)) err('缺少种子数据 database/seeds/' + name);
+  else readJson(seedPath);
+});
+
+// ---------- 8. 工程配置与设计令牌 ----------
 const projPath = path.join(ROOT, 'project.config.json');
 if (!exists(projPath)) {
   err('缺少 project.config.json');
@@ -357,11 +374,17 @@ if (!exists(gitignorePath)) {
   });
 }
 
-if (!exists(path.join(ROOT, 'docs', 'setup.md'))) {
-  err('缺少 docs/setup.md');
-}
-if (!exists(path.join(ROOT, 'docs', 'testing.md'))) {
-  warn('缺少 docs/testing.md（测试记录）');
+if (!exists(path.join(ROOT, 'docs', 'setup.md'))) err('缺少 docs/setup.md');
+if (!exists(path.join(ROOT, 'docs', 'testing.md'))) warn('缺少 docs/testing.md（测试记录）');
+
+const appWxssPath = path.join(MP, 'app.wxss');
+if (!exists(appWxssPath)) {
+  err('缺少 miniprogram/app.wxss');
+} else {
+  const wxss = fs.readFileSync(appWxssPath, 'utf8');
+  ['#FF6B35', '#0055FF', '#FFFFFF'].forEach(function (token) {
+    if (wxss.indexOf(token) < 0) err('miniprogram/app.wxss: 缺少设计令牌 ' + token);
+  });
 }
 
 // ---------- 9. 敏感信息扫描 ----------
@@ -374,7 +397,6 @@ const SECRET_PATTERNS = [
 const textExts = ['.js', '.json', '.md', '.wxml', '.wxss', '.html'];
 allFiles.forEach(function (file) {
   if (textExts.indexOf(path.extname(file)) < 0) return;
-  if (toRel(file).startsWith('design/')) return;
   const text = fs.readFileSync(file, 'utf8');
   SECRET_PATTERNS.forEach(function (p) {
     if (p.re.test(text)) err(toRel(file) + ': ' + p.msg + '，请勿提交密钥或私密配置');
@@ -386,6 +408,9 @@ if (exists(configPath)) {
   const cfg = fs.readFileSync(configPath, 'utf8');
   if (/cloudEnvId\s*:\s*['"][^'"]+['"]/.test(cfg)) {
     warn('miniprogram/utils/config.js: cloudEnvId 已填写具体值，请确认不是私密环境配置（留空则使用开发者工具当前环境）');
+  }
+  if (/subscribeTemplateId\s*:\s*['"][^'"]+['"]/.test(cfg)) {
+    warn('miniprogram/utils/config.js: subscribeTemplateId 已填写具体值，请确认不是账号私密配置');
   }
 }
 if (exists(path.join(ROOT, 'project.private.config.json'))) {

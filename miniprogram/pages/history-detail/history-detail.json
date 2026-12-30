@@ -1,8 +1,0 @@
-{
-  "navigationBarTitleText": "记录详情",
-  "navigationBarBackgroundColor": "#0C100D",
-  "navigationBarTextStyle": "white",
-  "usingComponents": {
-    "confirm-dialog": "../../components/confirm-dialog/index"
-  }
-}

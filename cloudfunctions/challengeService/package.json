@@ -1,0 +1,10 @@
+{
+  "name": "challenge-service",
+  "version": "0.2.0",
+  "private": true,
+  "description": "7天·动起来 云函数：挑战进度、打卡、补卡、订阅额度记录",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "latest"
+  }
+}

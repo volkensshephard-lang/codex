@@ -1,88 +1,91 @@
-<view class="page page-tabbar">
-  <block wx:if="{{status === 'loading'}}">
+<view class="page">
+  <view wx:if="{{loading}}" class="skeleton-wrap">
     <view class="skeleton-card">
-      <view class="sk-bar" style="width: 40%"></view>
-      <view class="sk-bar" style="width: 72%"></view>
-      <view class="sk-bar sk-bar-last" style="width: 55%"></view>
+      <view class="sk-bar"></view>
+      <view class="sk-bar sk-bar-last"></view>
     </view>
     <view class="skeleton-card">
-      <view class="sk-bar" style="width: 50%"></view>
-      <view class="sk-bar sk-bar-last" style="width: 80%"></view>
+      <view class="sk-bar"></view>
+      <view class="sk-bar sk-bar-last"></view>
     </view>
-  </block>
+  </view>
 
-  <block wx:elif="{{status === 'error'}}">
-    <view class="card empty">
-      <view class="empty-icon">!</view>
-      <view class="empty-title">加载失败</view>
-      <view class="empty-desc">检查网络后重试，已保存的记录不受影响。</view>
-      <view class="btn btn-secondary" bindtap="onRetry" hover-class="btn-hover">重新加载</view>
-    </view>
-  </block>
+  <view wx:elif="{{error}}" class="empty">
+    <view class="empty-title">加载失败，请重试</view>
+    <view class="empty-desc">{{error}}</view>
+    <view class="btn btn-primary btn-full" bindtap="onRetry">立即重试加载</view>
+  </view>
 
   <block wx:else>
-    <view class="caption">{{dateText}}</view>
-    <view class="h1 home-greeting">{{greetingText}}</view>
-
-    <view wx:if="{{hasDraft}}" class="card">
-      <view class="tag tag-warn">训练进行中</view>
-      <view class="h2 home-plan-name">{{draftPlanName}}</view>
-      <view class="small">已记录 {{draftDoneSets}} 组，可继续上次的训练。</view>
-      <view class="btn btn-primary btn-full mt-32" bindtap="onContinue" hover-class="btn-hover">继续训练</view>
-      <view class="textbtn textbtn-danger home-abandon" bindtap="onAskAbandon">放弃本次训练</view>
+    <view class="hero">
+      <view class="hero-title">{{challenge.title}}</view>
+      <view class="hero-slogan">{{challenge.slogan}}</view>
     </view>
 
-    <view wx:elif="{{!todayPlan}}" class="card empty">
-      <view class="empty-icon">▦</view>
-      <view class="empty-title">还没有训练计划</view>
-      <view class="empty-desc">先选一个适合你的预设计划，首页会显示今日安排。</view>
-      <view class="btn btn-primary" bindtap="onTapPlan" hover-class="btn-hover">选择计划</view>
-    </view>
-
-    <view wx:else class="card">
-      <view class="tag tag-accent">今日安排</view>
-      <view class="h2 home-plan-name">{{todayPlan.name}}</view>
-      <view class="small">{{todayPlan.summary}}</view>
-      <view class="small mt-8">{{todayPlan.meta}}</view>
-      <view class="btn btn-primary btn-full mt-32" bindtap="onStart" hover-class="btn-hover">开始训练</view>
-    </view>
-
-    <view class="card">
-      <view class="flex-between">
-        <text class="h2">本周打卡</text>
-        <text class="small">本周已练 {{weekCount}} 次</text>
+    <block wx:if="{{!joined}}">
+      <view class="card">
+        <view class="h2 mb-16">7 天新手挑战</view>
+        <view class="small mb-8">· 加入即开赛，连续 7 个自然日，按北京时间零点切分</view>
+        <view class="small mb-8">· 每天 8–12 分钟轻量训练，完成当天任务即打卡</view>
+        <view class="small mb-8">· 每周期最多补卡 {{challenge.makeupLimit}} 次，补卡不计连续天数</view>
+        <view class="small mb-8">· 提醒尽力而为：18:00 预告、21:00 催办</view>
+        <view class="small">· 累计完成天数与连续天数双指标展示</view>
       </view>
-      <view class="checkin">
-        <view
-          wx:for="{{weekDays}}"
-          wx:key="label"
-          class="day {{item.done ? 'day-done' : ''}} {{item.today ? 'day-today' : ''}}"
-        >{{item.done ? '✓' : item.label}}</view>
-      </view>
-    </view>
+      <view class="btn btn-primary btn-full {{submitting ? 'btn-disabled' : ''}}" bindtap="onPrimary">立即加入挑战</view>
+      <view class="caption mt-16">{{challenge.safety}}</view>
+    </block>
 
-    <view class="h2 home-recent-title">近期记录</view>
-    <view wx:if="{{recent.length === 0}}" class="small">完成第一次训练后，这里会显示近期记录。</view>
-    <view wx:else class="card card-tight">
-      <view
-        wx:for="{{recent}}"
-        wx:key="id"
-        class="rowline"
-        data-id="{{item.id}}"
-        bindtap="onTapRecent"
-      >
-        <text class="body">{{item.dateText}}<text class="small"> · {{item.setsText}}</text></text>
-        <text class="num body">{{item.volumeText}}</text>
+    <block wx:else>
+      <view class="card">
+        <view class="flex-between mb-16">
+          <view class="h2">我的挑战进度</view>
+          <view class="tag {{progress.status === 'completed' ? 'tag-orange' : 'tag-blue'}}">{{progress.status === 'completed' ? '挑战达成' : progress.status === 'expired' ? '挑战结束' : '挑战进行中'}}</view>
+        </view>
+        <view class="metric-row">
+          <view class="metric">
+            <view class="metric-num num">{{progress.completedDays}}</view>
+            <view class="metric-label">累计完成天数</view>
+          </view>
+          <view class="metric">
+            <view class="metric-num metric-num-blue num">{{progress.currentStreak}}</view>
+            <view class="metric-label">连续打卡天数</view>
+          </view>
+        </view>
+        <view class="caption mt-8">周期 {{weekRangeText}} · 补卡已用 {{progress.makeupUsed}}/{{progress.makeupLimit}}</view>
       </view>
-    </view>
+
+      <view class="card">
+        <view class="h2 mb-16">7 天点亮进度</view>
+        <view class="dots">
+          <view wx:for="{{dayDots}}" wx:key="dayIndex" class="dot-item">
+            <view class="dot dot-{{item.state}}">{{item.dayIndex}}</view>
+            <view class="dot-label">{{item.stateLabel}}</view>
+          </view>
+        </view>
+      </view>
+
+      <view class="card" wx:if="{{todayDay}}">
+        <view class="flex-between mb-8">
+          <view class="h2">第 {{todayDay.dayIndex}} 天 · {{todayDay.title}}</view>
+          <view class="tag {{progress.todayChecked ? 'tag-orange' : 'tag-blue'}}">{{todayStatusText}}</view>
+        </view>
+        <view class="small mb-8">{{todayDay.focus}} · 约 {{todayDay.durationMin}} 分钟</view>
+        <view class="small">今日共 {{todayExerciseCount}} 个动作，点击下方按钮查看完整训练内容。</view>
+      </view>
+
+      <view class="card-soft" wx:if="{{remindFallback}}">
+        <view class="body-strong">今日提醒未送达</view>
+        <view class="small mt-8">提醒额度已用完或尚未开启订阅，请手动完成今日打卡；点击下方按钮可续订提醒。</view>
+      </view>
+
+      <view class="card-blue">
+        <view class="body-strong">每日提醒（尽力而为）</view>
+        <view class="small mt-8">18:00 预告今日训练，21:00 催办未打卡。{{remindText}}</view>
+      </view>
+
+      <view class="btn btn-primary btn-full {{submitting ? 'btn-disabled' : ''}}" bindtap="onPrimary">{{primaryLabel}}</view>
+      <view class="btn btn-ghost btn-full btn-stack {{subscribing ? 'btn-disabled' : ''}}" bindtap="onRemind">{{subscribing ? '正在请求授权' : '开启每日提醒'}}</view>
+      <view class="btn btn-ghost btn-full btn-stack" bindtap="onProgress">查看挑战进度</view>
+    </block>
   </block>
-
-  <confirm-dialog
-    show="{{showAbandon}}"
-    title="放弃本次训练？"
-    body="本次未保存的记录将丢失，此操作不可恢复。"
-    ok-text="放弃训练"
-    bind:confirm="onConfirmAbandon"
-    bind:cancel="onCancelAbandon"
-  />
 </view>

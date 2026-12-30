@@ -3,6 +3,7 @@
 const config = require('./config');
 
 let inited = false;
+const FUNCTION_NAME = 'challengeService';
 
 function initCloud() {
   if (inited) return true;
@@ -20,12 +21,12 @@ function mapCallError(err) {
     return { code: 'CLOUD_CONFIG', message: '云环境未配置，请检查 utils/config.js' };
   }
   if (raw.indexOf('not found') >= 0 || raw.indexOf('FunctionName') >= 0) {
-    return { code: 'CLOUD_CONFIG', message: '云函数未部署，请先部署 workoutService' };
+    return { code: 'CLOUD_CONFIG', message: '云函数未部署，请先部署 challengeService' };
   }
   return { code: 'NETWORK', message: '网络异常，请检查网络后重试' };
 }
 
-// 统一返回 { data, error }，绝不 reject，页面只按 error 展示
+// 统一返回 { data, error }，不 reject；页面只按 error 展示
 function call(action, payload) {
   return new Promise(function (resolve) {
     if (!initCloud()) {
@@ -33,7 +34,7 @@ function call(action, payload) {
       return;
     }
     wx.cloud.callFunction({
-      name: 'workoutService',
+      name: FUNCTION_NAME,
       data: { action: action, payload: payload || {} },
       success: function (res) {
         const result = res && res.result;

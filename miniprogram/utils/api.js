@@ -2,45 +2,40 @@
 
 const { call } = require('./cloud');
 
-function getProfile() {
-  return call('getProfile');
+function getChallenge() {
+  return call('getChallenge');
 }
 
-function updateProfile(patch) {
-  return call('updateProfile', patch);
+function getProgress() {
+  return call('getProgress');
 }
 
-function listWorkouts() {
-  return call('listWorkouts');
+function joinChallenge() {
+  return call('joinChallenge');
 }
 
-function getWorkout(id) {
-  return call('getWorkout', { id: id });
+function checkin(payload) {
+  return call('checkin', payload || {});
 }
 
-function saveWorkout(payload) {
-  return call('saveWorkout', payload);
+function makeup(dayIndex) {
+  return call('makeup', { dayIndex: dayIndex });
 }
 
-function updateWorkout(id, exercises) {
-  return call('updateWorkout', { id: id, exercises: exercises });
+function restartChallenge() {
+  return call('restartChallenge');
 }
 
-function deleteWorkout(id) {
-  return call('deleteWorkout', { id: id });
-}
-
-function deleteAllWorkouts() {
-  return call('deleteAllWorkouts');
+function recordSubscribe(count) {
+  return call('recordSubscribe', { count: count || 1 });
 }
 
 module.exports = {
-  getProfile: getProfile,
-  updateProfile: updateProfile,
-  listWorkouts: listWorkouts,
-  getWorkout: getWorkout,
-  saveWorkout: saveWorkout,
-  updateWorkout: updateWorkout,
-  deleteWorkout: deleteWorkout,
-  deleteAllWorkouts: deleteAllWorkouts
+  getChallenge: getChallenge,
+  getProgress: getProgress,
+  joinChallenge: joinChallenge,
+  checkin: checkin,
+  makeup: makeup,
+  restartChallenge: restartChallenge,
+  recordSubscribe: recordSubscribe
 };

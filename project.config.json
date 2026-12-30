@@ -1,5 +1,5 @@
 {
-  "description": "健身训练小程序（第一版）",
+  "description": "7天·动起来 健身新手挑战小程序（Issue #4）",
   "packOptions": {
     "ignore": [],
     "include": []
@@ -15,7 +15,7 @@
   },
   "compileType": "miniprogram",
   "appid": "touristappid",
-  "projectname": "fitness-miniprogram",
+  "projectname": "fitness-7day-challenge",
   "miniprogramRoot": "miniprogram/",
   "cloudfunctionRoot": "cloudfunctions/"
 }

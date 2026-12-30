@@ -1,0 +1,10 @@
+{
+  "name": "reminder-service",
+  "version": "0.2.0",
+  "private": true,
+  "description": "7天·动起来 定时提醒云函数：18:00 预告 / 21:00 催办（一次性订阅，尽力而为）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "latest"
+  }
+}

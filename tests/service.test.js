@@ -3,374 +3,544 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createWorkoutService, workoutDocId } = require('../cloudfunctions/workoutService/service');
+const { createChallengeService, progressDocId, logDocId, CHALLENGE_ID } = require('../cloudfunctions/challengeService/service');
 const { createDb } = require('./helpers/db-mock');
 
-const NOW = new Date(2026, 0, 15, 10, 0, 0).getTime();
+// 构造 UTC+8 的本地时间（毫秒时间戳）
+function localTime(dateStr, hour, minute) {
+  const base = Date.parse(dateStr + 'T00:00:00Z') - 8 * 3600000;
+  return base + ((hour || 0) * 60 + (minute || 0)) * 60000;
+}
 
-function makeService(db, openid, now) {
-  return createWorkoutService({
+function makeService(db, openid, clock) {
+  return createChallengeService({
     db: db,
     openid: openid,
     now: function () {
-      return now === undefined ? NOW : now;
+      return clock.t;
     }
   });
 }
 
-function samplePayload(clientId, overrides) {
-  const base = {
-    clientId: clientId || 'client_000001',
-    planId: 'p1',
-    planName: '增肌入门 · 三分化',
-    startedAt: NOW - 30 * 60 * 1000,
-    endedAt: NOW - 5 * 60 * 1000,
-    exercises: [
-      {
-        name: '杠铃深蹲',
-        target: '4 组 × 8–12 次',
-        tip: '双脚与肩同宽',
-        sets: [
-          { kg: 60, reps: 10, done: true },
-          { kg: 60, reps: 8, done: true },
-          { kg: '', reps: '', done: false }
-        ]
-      },
-      {
-        name: '平板支撑',
-        target: '3 组 × 30 秒',
-        sets: [{ kg: 0, reps: 1, done: true }]
-      }
-    ]
+function hasCode(code) {
+  return function (err) {
+    return !!err && err.code === code;
   };
-  return Object.assign(base, overrides || {});
 }
 
-test('createWorkoutService：缺少微信身份时拒绝创建', function () {
-  assert.throws(
-    function () { createWorkoutService({ db: createDb(), openid: '' }); },
-    function (err) { return err.code === 'UNAUTHENTICATED'; }
-  );
-  assert.throws(
-    function () { createWorkoutService({ db: createDb() }); },
-    function (err) { return err.code === 'UNAUTHENTICATED'; }
-  );
-});
-
-test('getProfile / updateProfile：默认值、创建与增量更新、持久化到 users 集合', async function () {
+test('createChallengeService：缺少 openid 或 db 时拒绝创建', function () {
   const db = createDb();
-  const svc = makeService(db, 'openid_A');
-
-  assert.deepEqual(await svc.getProfile(), { profile: null });
-
-  const created = await svc.updateProfile({ goal: '减脂' });
-  assert.equal(created.profile.goal, '减脂');
-  assert.deepEqual(created.profile.gear, ['健身房']);
-  assert.equal(created.profile.restSec, 90);
-  assert.equal(created.profile.currentPlanId, null);
-  assert.equal(created.profile.onboarded, false);
-  assert.equal(created.profile.createdAt, NOW);
-  assert.equal(created.profile.updatedAt, NOW);
-  assert.equal(db._store.users.openid_A.owner, 'openid_A');
-  assert.equal(db._store.users.openid_A._id, 'openid_A');
-
-  const LATER = NOW + 60 * 1000;
-  const svc2 = makeService(db, 'openid_A', LATER);
-  const updated = await svc2.updateProfile({
-    restSec: 120,
-    gear: ['哑铃', '自重', '哑铃'],
-    currentPlanId: ' p2 ',
-    onboarded: true
-  });
-  assert.equal(updated.profile.goal, '减脂');
-  assert.deepEqual(updated.profile.gear, ['哑铃', '自重']);
-  assert.equal(updated.profile.restSec, 120);
-  assert.equal(updated.profile.currentPlanId, 'p2');
-  assert.equal(updated.profile.onboarded, true);
-  assert.equal(updated.profile.createdAt, NOW);
-  assert.equal(updated.profile.updatedAt, LATER);
-  assert.deepEqual((await svc2.getProfile()).profile, updated.profile);
-
-  await assert.rejects(svc.updateProfile({ restSec: 45 }), { code: 'INVALID_ARGUMENT' });
-  await assert.rejects(svc.updateProfile({}), { code: 'INVALID_ARGUMENT' });
+  assert.throws(function () { createChallengeService({ db: db, openid: '' }); }, hasCode('UNAUTHENTICATED'));
+  assert.throws(function () { createChallengeService({ db: db }); }, hasCode('UNAUTHENTICATED'));
+  assert.throws(function () { createChallengeService({ openid: 'u' }); }, hasCode('INTERNAL'));
 });
 
-test('saveWorkout：服务端写入 owner 与汇总，忽略客户端传入的身份与额外字段', async function () {
+test('getChallenge / getProgress：未加入返回只读配置且不创建进度', async function () {
   const db = createDb();
-  const svc = makeService(db, 'openid_A');
+  const clock = { t: localTime('2026-12-30', 9, 0) };
+  const svc = makeService(db, 'user_a', clock);
 
-  const payload = samplePayload('client_000001');
-  payload.owner = 'openid_B';
-  payload.openid = 'openid_B';
-  payload._openid = 'openid_B';
-  payload._id = 'hacked_id';
-  payload.volume = 999999;
-  payload.doneSets = 99;
+  const cfg = await svc.getChallenge();
+  assert.equal(cfg.challenge.title, '7天·动起来');
+  assert.equal(cfg.challenge.slogan, '每天动一点，七天点亮运动新习惯');
+  assert.equal(cfg.challenge.days, 7);
+  assert.equal(cfg.challenge.makeupLimit, 3);
+  assert.equal(cfg.days.length, 7);
+  assert.deepEqual(cfg.days.map(function (d) { return d.dayIndex; }), [1, 2, 3, 4, 5, 6, 7]);
+  assert.ok(cfg.days[0].exercises.length >= 3);
 
-  const res = await svc.saveWorkout(payload);
-  const expectedId = workoutDocId('openid_A', 'client_000001');
-  assert.equal(res.duplicate, false);
-  assert.equal(res.workout.id, expectedId);
-  assert.equal(res.workout.planId, 'p1');
-  assert.equal(res.workout.durationMin, 25);
-  assert.equal(res.workout.doneSets, 3);
-  assert.equal(res.workout.setCount, 3);
-  assert.equal(res.workout.volume, 1080);
-
-  const doc = db._store.workouts[expectedId];
-  assert.equal(doc.owner, 'openid_A');
-  assert.equal(doc.volume, 1080);
-  assert.equal(Object.keys(db._store.workouts).length, 1);
+  const view = await svc.getProgress();
+  assert.equal(view.joined, false);
+  assert.equal(view.progress, null);
+  assert.deepEqual(view.logs, []);
+  assert.equal(view.today, '2026-12-30');
+  assert.equal(Object.keys(db._store.userProgress || {}).length, 0);
 });
 
-test('saveWorkout：同一 clientId 重复提交只落一条记录（幂等）', async function () {
+test('joinChallenge：加入即开赛（7 个自然日）且重复开赛幂等', async function () {
   const db = createDb();
-  const svc = makeService(db, 'openid_A');
-  const first = await svc.saveWorkout(samplePayload('client_same_01'));
-  const id = first.workout.id;
+  const clock = { t: localTime('2026-12-30', 9, 0) };
+  const svc = makeService(db, 'user_a', clock);
 
-  const secondPayload = samplePayload('client_same_01');
-  secondPayload.exercises = [{ name: '硬拉', sets: [{ kg: 200, reps: 5, done: true }] }];
-  const second = await svc.saveWorkout(secondPayload);
+  const first = await svc.joinChallenge();
+  assert.equal(first.joined, true);
+  assert.equal(first.progress.startDate, '2026-12-30');
+  assert.equal(first.progress.endDate, '2027-01-05');
+  assert.equal(first.progress.status, 'active');
+  assert.equal(first.progress.todayIndex, 1);
+  assert.equal(first.progress.completedDays, 0);
+  assert.equal(first.progress.makeupLimit, 3);
+  assert.equal(first.progress.makeupLeft, 3);
+  assert.equal(Object.keys(db._store.userProgress).length, 1);
+  assert.equal(db._store.userProgress[progressDocId('user_a')].owner, 'user_a');
 
-  assert.equal(second.duplicate, true);
-  assert.equal(second.workout.id, id);
-  assert.equal(second.workout.planId, 'p1');
-  assert.equal(second.workout.volume, 1080);
-  assert.equal(second.workout.exercises[0].name, '杠铃深蹲');
-  assert.equal(Object.keys(db._store.workouts).length, 1);
+  // 同日重复开赛：不重置、不新增
+  const again = await svc.joinChallenge();
+  assert.equal(again.progress.startDate, '2026-12-30');
+  assert.equal(again.progress.todayIndex, 1);
+  assert.equal(Object.keys(db._store.userProgress).length, 1);
 
-  // 网络失败后重试语义：同 clientId 第三次提交仍然不新增记录
-  const third = await svc.saveWorkout(samplePayload('client_same_01'));
-  assert.equal(third.duplicate, true);
-  assert.equal(Object.keys(db._store.workouts).length, 1);
+  // 次日再点加入：开赛日与进度保持不变（重复开赛幂等）
+  clock.t = localTime('2026-12-31', 9, 0);
+  const later = await svc.joinChallenge();
+  assert.equal(later.progress.startDate, '2026-12-30');
+  assert.equal(later.progress.todayIndex, 2);
+  assert.equal(Object.keys(db._store.userProgress).length, 1);
 });
 
-test('saveWorkout：参数不合法时不写入任何记录', async function () {
+test('checkin：今日打卡写入 WorkoutLog 并更新双指标；重复打卡幂等、非法 dayIndex 拒绝', async function () {
   const db = createDb();
-  const svc = makeService(db, 'openid_A');
-  await assert.rejects(
-    svc.saveWorkout(samplePayload('client_000002', {
-      exercises: [{ name: '卧推', sets: [{ kg: 40, reps: 10, done: false }] }]
-    })),
-    { code: 'INVALID_ARGUMENT' }
-  );
-  await assert.rejects(svc.saveWorkout(samplePayload('short')), { code: 'INVALID_ARGUMENT' });
-  assert.equal(Object.keys(db._store.workouts || {}).length, 0);
+  const clock = { t: localTime('2026-12-30', 9, 0) };
+  const svc = makeService(db, 'user_a', clock);
+  await svc.joinChallenge();
+
+  const r1 = await svc.checkin();
+  assert.equal(r1.duplicate, false);
+  assert.equal(r1.progress.completedDays, 1);
+  assert.equal(r1.progress.currentStreak, 1);
+  assert.equal(r1.progress.bestStreak, 1);
+  assert.equal(r1.progress.todayChecked, true);
+  assert.equal(r1.progress.todayCheckin, true);
+  assert.equal(r1.progress.todayMakeup, false);
+  assert.equal(r1.progress.dayStatuses[0].state, 'done');
+  assert.equal(r1.progress.remindFallback, false); // 今日已打卡，不再显示「提醒未送达」兜底提示
+  assert.equal(r1.logs.length, 1);
+  assert.deepEqual(r1.logs[0], { dayIndex: 1, date: '2026-12-30', isMakeup: false, completedAt: clock.t });
+
+  const logIds = Object.keys(db._store.workoutLogs);
+  assert.equal(logIds.length, 1);
+  assert.equal(logIds[0], logDocId('user_a', CHALLENGE_ID, 1));
+  assert.equal(db._store.workoutLogs[logIds[0]].owner, 'user_a');
+  assert.equal(db._store.workoutLogs[logIds[0]].isMakeup, false);
+
+  // 重复打卡：duplicate:true，不新增记录、不重复计数
+  const r2 = await svc.checkin();
+  assert.equal(r2.duplicate, true);
+  assert.equal(r2.progress.completedDays, 1);
+  assert.equal(r2.logs.length, 1);
+  assert.equal(Object.keys(db._store.workoutLogs).length, 1);
+
+  // 客户端传入与今天不符的 dayIndex 被拒绝
+  await assert.rejects(function () { return svc.checkin({ dayIndex: 2 }); }, hasCode('DAY_NOT_AVAILABLE'));
+  await assert.rejects(function () { return svc.checkin({ dayIndex: '1' }); }, hasCode('DAY_NOT_AVAILABLE'));
+
+  // 未加入用户打卡
+  const other = makeService(db, 'user_b', clock);
+  await assert.rejects(function () { return other.checkin(); }, hasCode('NOT_JOINED'));
 });
 
-test('身份隔离：两个用户不能读取、修改或删除彼此的记录', async function () {
+test('双指标口径：补卡计入累计完成、不计入连续，且会打断连续', async function () {
   const db = createDb();
-  const svcA = makeService(db, 'openid_A');
-  const svcB = makeService(db, 'openid_B');
+  const clock = { t: localTime('2026-12-30', 9, 0) }; // 第 1 天
+  const svc = makeService(db, 'user_a', clock);
+  await svc.joinChallenge();
+  await svc.checkin(); // D1 打卡
 
-  const a1 = await svcA.saveWorkout(samplePayload('shared_client_1', { startedAt: NOW - 3 * 3600 * 1000, endedAt: NOW - 2 * 3600 * 1000 }));
-  const a2 = await svcA.saveWorkout(samplePayload('client_a_2', { startedAt: NOW - 2 * 3600 * 1000, endedAt: NOW - 3600 * 1000 }));
-  const b1 = await svcB.saveWorkout(samplePayload('shared_client_1', { startedAt: NOW - 3600 * 1000, endedAt: NOW - 1800 * 1000 }));
+  clock.t = localTime('2026-12-31', 9, 0); // 第 2 天
+  await svc.checkin(); // D2 打卡
 
-  // 同一 clientId 在不同用户下生成不同文档
-  assert.notEqual(a1.workout.id, b1.workout.id);
-  assert.equal(a1.workout.id, 'w_openid_A_shared_client_1');
-  assert.equal(b1.workout.id, 'w_openid_B_shared_client_1');
+  clock.t = localTime('2027-01-01', 9, 0); // 第 3 天：故意不打卡
 
-  const listA = await svcA.listWorkouts();
-  assert.equal(listA.workouts.length, 2);
-  assert.deepEqual(listA.workouts.map(function (w) { return w.id; }), [a2.workout.id, a1.workout.id]);
-  const listB = await svcB.listWorkouts();
-  assert.equal(listB.workouts.length, 1);
-  assert.equal(listB.workouts[0].id, b1.workout.id);
+  clock.t = localTime('2027-01-02', 9, 0); // 第 4 天
+  const day4 = await svc.checkin();
+  assert.equal(day4.progress.completedDays, 3);
+  assert.equal(day4.progress.currentStreak, 1); // D1、D2 后断签，D3 未打卡
+  assert.equal(day4.progress.bestStreak, 2);
 
-  await assert.rejects(svcB.getWorkout(a1.workout.id), { code: 'NOT_FOUND' });
-  await assert.rejects(svcB.updateWorkout({
-    id: a1.workout.id,
-    exercises: [{ name: '硬拉', sets: [{ kg: 10, reps: 1, done: true }] }]
-  }), { code: 'NOT_FOUND' });
-  await assert.rejects(svcB.deleteWorkout({ id: a1.workout.id }), { code: 'NOT_FOUND' });
-  assert.equal(db._store.workouts[a1.workout.id].volume, 1080);
+  // 补第 3 天的卡：累计 +1，连续不变，最长连续仍为 2
+  const made = await svc.makeup({ dayIndex: 3 });
+  assert.equal(made.duplicate, false);
+  assert.deepEqual(made.progress.makeupDates, ['2027-01-01']);
+  assert.equal(made.progress.completedDays, 4);
+  assert.equal(made.progress.currentStreak, 1);
+  assert.equal(made.progress.bestStreak, 2);
+  assert.equal(made.progress.makeupUsed, 1);
+  assert.equal(made.progress.makeupLeft, 2);
+  assert.equal(made.progress.dayStatuses[2].state, 'makeup');
+  const madeLog = made.logs.filter(function (l) { return l.dayIndex === 3; })[0];
+  assert.equal(madeLog.isMakeup, true);
+  assert.equal(madeLog.date, '2027-01-01');
+  assert.equal(made.logs.length, 4);
+  assert.equal(made.progress.completedDays, made.logs.length); // 统计与记录一致
 
-  // 删除自己的记录不影响他人
-  const removed = await svcA.deleteWorkout({ id: a1.workout.id });
-  assert.equal(removed.id, a1.workout.id);
-  await assert.rejects(svcA.getWorkout(a1.workout.id), { code: 'NOT_FOUND' });
-  assert.equal((await svcB.listWorkouts()).workouts.length, 1);
+  // 重复补同一天：duplicate:true，不重复消耗次数
+  const again = await svc.makeup({ dayIndex: 3 });
+  assert.equal(again.duplicate, true);
+  assert.equal(again.progress.makeupUsed, 1);
+  assert.equal(again.progress.completedDays, 4);
+  assert.equal(again.logs.length, 4);
 
-  // 清空自己的记录只删除自己的
-  const cleared = await svcA.deleteAllWorkouts();
-  assert.equal(cleared.removed, 1);
-  assert.equal((await svcA.listWorkouts()).workouts.length, 0);
-  assert.equal((await svcB.listWorkouts()).workouts.length, 1);
-  assert.ok(db._store.workouts[b1.workout.id]);
+  // 不能补今天、不能补未来、补已打卡的天返回 duplicate
+  await assert.rejects(function () { return svc.makeup({ dayIndex: 4 }); }, hasCode('MAKEUP_NOT_ALLOWED'));
+  await assert.rejects(function () { return svc.makeup({ dayIndex: 5 }); }, hasCode('MAKEUP_NOT_ALLOWED'));
+  const dupDone = await svc.makeup({ dayIndex: 2 });
+  assert.equal(dupDone.duplicate, true);
+  assert.equal(dupDone.progress.makeupUsed, 1);
+
+  // 非法入参
+  for (const bad of [0, 8, '3', 1.5, undefined, null]) {
+    await assert.rejects(function () { return svc.makeup({ dayIndex: bad }); }, hasCode('INVALID_ARGUMENT'));
+  }
 });
 
-test('getWorkout / listWorkouts：参数校验与按开始时间倒序', async function () {
+test('补卡上限：每周期最多 3 次，第 4 次拒绝', async function () {
   const db = createDb();
-  const svc = makeService(db, 'openid_A');
-  const t1 = NOW - 5 * 3600 * 1000;
-  const t2 = NOW - 3600 * 1000;
-  const t3 = NOW - 2 * 3600 * 1000;
-  const w1 = await svc.saveWorkout(samplePayload('client_order_1', { startedAt: t1, endedAt: t1 + 600000 }));
-  const w2 = await svc.saveWorkout(samplePayload('client_order_2', { startedAt: t2, endedAt: t2 + 600000 }));
-  const w3 = await svc.saveWorkout(samplePayload('client_order_3', { startedAt: t3, endedAt: t3 + 600000 }));
+  const clock = { t: localTime('2026-12-30', 9, 0) };
+  const svc = makeService(db, 'user_a', clock);
+  await svc.joinChallenge();
+  await svc.checkin(); // D1
 
-  const list = await svc.listWorkouts();
-  assert.deepEqual(list.workouts.map(function (w) { return w.id; }), [w2.workout.id, w3.workout.id, w1.workout.id]);
-  assert.deepEqual(list.workouts[0].exercises, w2.workout.exercises);
+  clock.t = localTime('2027-01-03', 9, 0); // 第 5 天（D2、D3、D4 均错过）
+  await svc.makeup({ dayIndex: 2 });
+  await svc.makeup({ dayIndex: 3 });
+  const third = await svc.makeup({ dayIndex: 4 });
+  assert.equal(third.progress.makeupUsed, 3);
+  assert.equal(third.progress.makeupLeft, 0);
+  assert.equal(third.progress.completedDays, 4);
 
-  await assert.rejects(svc.getWorkout(''), { code: 'INVALID_ARGUMENT' });
-  await assert.rejects(svc.getWorkout(null), { code: 'INVALID_ARGUMENT' });
-  await assert.rejects(svc.getWorkout('missing_id'), { code: 'NOT_FOUND' });
+  clock.t = localTime('2027-01-04', 9, 0); // 第 6 天（D5 也错过）
+  await assert.rejects(function () { return svc.makeup({ dayIndex: 5 }); }, hasCode('MAKEUP_LIMIT_REACHED'));
+
+  // 上限用完后仍可正常打卡
+  const day6 = await svc.checkin();
+  assert.equal(day6.duplicate, false);
+  assert.equal(day6.progress.completedDays, 5); // 打卡 D1、D6 + 补卡 D2、D3、D4
+  assert.equal(day6.logs.length, 5);
+  assert.equal(day6.progress.currentStreak, 1);
 });
 
-test('updateWorkout：重新计算汇总并保持其他字段不变', async function () {
+test('跨越 UTC+8 零点：零点前属当天、零点后属次日；昨天可补卡、补卡不计连续', async function () {
   const db = createDb();
-  const svc = makeService(db, 'openid_A');
-  const saved = await svc.saveWorkout(samplePayload('client_update_1'));
-  const LATER = NOW + 10 * 60 * 1000;
-  const svcLater = makeService(db, 'openid_A', LATER);
+  const clock = { t: localTime('2026-12-30', 23, 50) }; // 12-30 23:50（UTC+8）
+  const svc = makeService(db, 'user_a', clock);
+  const joined = await svc.joinChallenge();
+  assert.equal(joined.progress.startDate, '2026-12-30');
+  await svc.checkin();
 
-  const updated = await svcLater.updateWorkout({
-    id: saved.workout.id,
-    exercises: [
-      { name: '杠铃深蹲', sets: [{ kg: 100, reps: 5, done: true }, { kg: 800, reps: 5, done: false }] },
-      { name: '平板支撑', sets: [{ kg: 0, reps: 60, done: true }] }
-    ]
-  });
-  assert.equal(updated.workout.doneSets, 2);
-  assert.equal(updated.workout.setCount, 3);
-  assert.equal(updated.workout.volume, 500);
-  assert.equal(updated.workout.planId, 'p1');
-  assert.equal(updated.workout.startedAt, NOW - 30 * 60 * 1000);
-  assert.equal(updated.workout.updatedAt, LATER);
-  assert.equal(db._store.workouts[saved.workout.id].volume, 500);
-  assert.equal(db._store.workouts[saved.workout.id].doneSets, 2);
+  // 23:59 仍是同一天
+  clock.t = localTime('2026-12-30', 23, 59);
+  const still = await svc.getProgress();
+  assert.equal(still.today, '2026-12-30');
+  assert.equal(still.progress.todayIndex, 1);
+  assert.equal(still.progress.completedDays, 1);
 
-  // 至少保留一组已完成的组
-  await assert.rejects(svcLater.updateWorkout({
-    id: saved.workout.id,
-    exercises: [{ name: '杠铃深蹲', sets: [{ kg: 100, reps: 5, done: false }] }]
-  }), { code: 'INVALID_ARGUMENT' });
-  await assert.rejects(svcLater.updateWorkout({ id: '', exercises: [] }), { code: 'INVALID_ARGUMENT' });
-  await assert.rejects(svcLater.updateWorkout({
-    id: 'w_missing',
-    exercises: [{ name: '杠铃深蹲', sets: [{ kg: 10, reps: 5, done: true }] }]
-  }), { code: 'NOT_FOUND' });
+  // 次日 00:00 起进入第 2 天
+  clock.t = localTime('2026-12-31', 0, 0);
+  const next = await svc.getProgress();
+  assert.equal(next.today, '2026-12-31');
+  assert.equal(next.progress.todayIndex, 2);
+  assert.equal(next.progress.dayStatuses[0].state, 'done');
+  assert.equal(next.progress.dayStatuses[1].state, 'today');
+  await assert.rejects(function () { return svc.checkin({ dayIndex: 1 }); }, hasCode('DAY_NOT_AVAILABLE'));
+  const day2 = await svc.checkin();
+  assert.equal(day2.duplicate, false);
+  assert.equal(day2.logs.length, 2);
+  assert.equal(day2.logs[0].dayIndex, 2);
+  assert.equal(day2.logs[0].date, '2026-12-31');
+  assert.equal(day2.progress.currentStreak, 2);
+
+  // 另一个用户：12-30 加入但未打卡，12-31 零点后补 12-30 的卡
+  clock.t = localTime('2026-12-30', 23, 55);
+  const b = makeService(db, 'user_b', clock);
+  await b.joinChallenge();
+  clock.t = localTime('2026-12-31', 0, 1);
+  const makeupB = await b.makeup({ dayIndex: 1 });
+  assert.equal(makeupB.duplicate, false);
+  assert.deepEqual(makeupB.progress.makeupDates, ['2026-12-30']);
+  assert.equal(makeupB.progress.completedDays, 1);
+  assert.equal(makeupB.progress.currentStreak, 0); // 补卡不计连续
+  assert.equal(makeupB.progress.dayStatuses[0].state, 'makeup');
+  assert.equal(makeupB.progress.dayStatuses[1].state, 'today');
 });
 
-test('handleAction：分发全部动作并拒绝未知动作', async function () {
+test('完成与结算：7 天打卡达成、补卡也可补齐第 7 天；完成后拒绝继续操作', async function () {
   const db = createDb();
-  const svc = makeService(db, 'openid_A');
+  const clock = { t: localTime('2026-12-30', 9, 0) };
+  const svc = makeService(db, 'user_a', clock);
+  await svc.joinChallenge();
 
-  assert.deepEqual(await svc.handleAction({ action: 'getProfile', payload: {} }), { profile: null });
-  const profileRes = await svc.handleAction({ action: 'updateProfile', payload: { goal: '增肌', onboarded: true } });
-  assert.equal(profileRes.profile.onboarded, true);
+  let last = null;
+  for (let i = 1; i <= 7; i += 1) {
+    clock.t = localTime('2026-12-30', 9, 0) + (i - 1) * 86400000;
+    last = await svc.checkin();
+  }
+  assert.equal(last.progress.status, 'completed');
+  assert.equal(last.progress.completedDays, 7);
+  assert.equal(last.progress.currentStreak, 7);
+  assert.equal(last.progress.bestStreak, 7);
+  assert.equal(last.progress.dayStatuses.every(function (s) { return s.state === 'done'; }), true);
+  assert.equal(last.logs.length, 7);
 
-  const saved = await svc.handleAction({ action: 'saveWorkout', payload: samplePayload('client_action_1') });
-  const id = saved.workout.id;
-  assert.equal((await svc.handleAction({ action: 'listWorkouts' })).workouts.length, 1);
-  assert.equal((await svc.handleAction({ action: 'getWorkout', payload: { id: id } })).workout.id, id);
-  const updated = await svc.handleAction({
-    action: 'updateWorkout',
-    payload: { id: id, exercises: [{ name: '硬拉', sets: [{ kg: 80, reps: 6, done: true }] }] }
-  });
-  assert.equal(updated.workout.volume, 480);
-  assert.equal((await svc.handleAction({ action: 'deleteWorkout', payload: { id: id } })).id, id);
-  assert.equal((await svc.handleAction({ action: 'deleteAllWorkouts' })).removed, 0);
+  await assert.rejects(function () { return svc.checkin(); }, hasCode('CHALLENGE_FINISHED'));
+  await assert.rejects(function () { return svc.makeup({ dayIndex: 1 }); }, hasCode('CHALLENGE_FINISHED'));
 
-  await assert.rejects(svc.handleAction({ action: 'dropDatabase' }), { code: 'UNKNOWN_ACTION' });
-  await assert.rejects(svc.handleAction(null), { code: 'UNKNOWN_ACTION' });
+  // 另一路径：第 6 天漏签，第 7 天打卡后补第 6 天 → 达成 7 天
+  clock.t = localTime('2026-12-30', 9, 0);
+  const svc2 = makeService(db, 'user_c', clock);
+  await svc2.joinChallenge();
+  for (let i = 1; i <= 5; i += 1) {
+    clock.t = localTime('2026-12-30', 9, 0) + (i - 1) * 86400000;
+    await svc2.checkin();
+  }
+  // 跳过第 6 天，第 7 天打卡
+  clock.t = localTime('2027-01-05', 9, 0);
+  const day7 = await svc2.checkin();
+  assert.equal(day7.progress.completedDays, 6);
+  assert.equal(day7.progress.status, 'active');
+  assert.equal(day7.progress.currentStreak, 1);
+  // 补第 6 天 → 累计 7 天达成，连续仍为 1
+  const made6 = await svc2.makeup({ dayIndex: 6 });
+  assert.equal(made6.progress.status, 'completed');
+  assert.equal(made6.progress.completedDays, 7);
+  assert.equal(made6.progress.currentStreak, 1);
+  assert.equal(made6.progress.bestStreak, 5);
+  assert.equal(made6.progress.makeupUsed, 1);
+  assert.equal(made6.logs.length, 7);
 });
 
-test('getDoc：读取异常抛 INTERNAL 而不是当作不存在（不覆盖已有记录与资料）', async function () {
-  const rawDb = createDb();
-  const svc = makeService(rawDb, 'openid_A');
-  const saved = await svc.saveWorkout(samplePayload('client_read_fail_1'));
+test('周期结束：超过 endDate 标记 expired，拒绝打卡/补卡，可重新开始', async function () {
+  const db = createDb();
+  const clock = { t: localTime('2026-12-30', 9, 0) };
+  const svc = makeService(db, 'user_a', clock);
+  await svc.joinChallenge();
+  await svc.checkin();
 
-  let failReads = true;
-  const flakyDb = {
-    _store: rawDb._store,
-    collection: function (name) {
-      const col = rawDb.collection(name);
+  clock.t = localTime('2027-01-06', 9, 0); // endDate 2027-01-05 的次日
+  const view = await svc.getProgress();
+  assert.equal(view.progress.status, 'expired');
+  assert.equal(view.progress.todayIndex, null);
+  assert.equal(view.progress.dayStatuses[0].state, 'done');
+  assert.equal(view.progress.dayStatuses[1].state, 'missed');
+  assert.equal(view.progress.completedDays, 1);
+
+  await assert.rejects(function () { return svc.checkin(); }, hasCode('CHALLENGE_ENDED'));
+  await assert.rejects(function () { return svc.makeup({ dayIndex: 2 }); }, hasCode('CHALLENGE_ENDED'));
+
+  // 到期后加入（重复开赛）不会自动重开
+  const rejoin = await svc.joinChallenge();
+  assert.equal(rejoin.progress.status, 'expired');
+  assert.equal(rejoin.progress.startDate, '2026-12-30');
+
+  // 显式重新开始：开启新周期并清空旧记录
+  const restarted = await svc.restartChallenge();
+  assert.equal(restarted.duplicate, false);
+  assert.equal(restarted.restarted, true);
+  assert.equal(restarted.progress.status, 'active');
+  assert.equal(restarted.progress.startDate, '2027-01-06');
+  assert.equal(restarted.progress.endDate, '2027-01-12');
+  assert.deepEqual(restarted.progress.checkinDates, []);
+  assert.deepEqual(restarted.progress.makeupDates, []);
+  assert.equal(restarted.logs.length, 0);
+  assert.equal(Object.keys(db._store.workoutLogs).length, 0);
+});
+
+test('restartChallenge：仅完成/过期可重开；进行中调用幂等不重置；不影响其他用户', async function () {
+  const db = createDb();
+  const clock = { t: localTime('2026-12-30', 9, 0) };
+  const a = makeService(db, 'user_a', clock);
+  const b = makeService(db, 'user_b', clock);
+  await a.joinChallenge();
+  await b.joinChallenge();
+  await b.checkin();
+
+  // 进行中调用重开：duplicate:true 不重置
+  const activeRestart = await a.restartChallenge();
+  assert.equal(activeRestart.duplicate, true);
+  assert.equal(activeRestart.progress.startDate, '2026-12-30');
+
+  // 让 A 完成 7 天
+  for (let i = 1; i <= 7; i += 1) {
+    clock.t = localTime('2026-12-30', 9, 0) + (i - 1) * 86400000;
+    await a.checkin();
+  }
+  assert.equal((await a.getProgress()).progress.status, 'completed');
+
+  clock.t = localTime('2027-01-05', 10, 0);
+  const restarted = await a.restartChallenge();
+  assert.equal(restarted.restarted, true);
+  assert.equal(restarted.progress.startDate, '2027-01-05');
+  assert.equal(restarted.logs.length, 0);
+
+  // 幂等：紧接着再次重开不会再次重置（此时已是 active）
+  clock.t = localTime('2027-01-05', 10, 5);
+  const again = await a.restartChallenge();
+  assert.equal(again.duplicate, true);
+  assert.equal(again.progress.startDate, '2027-01-05');
+
+  // B 的记录不受影响
+  const bView = await b.getProgress();
+  assert.equal(bView.progress.completedDays, 1);
+  assert.equal(bView.logs.length, 1);
+  assert.equal(Object.keys(db._store.workoutLogs).length, 1);
+});
+
+test('recordSubscribe：记录交互中续订的提醒额度，非法入参拒绝，额度封顶', async function () {
+  const db = createDb();
+  const clock = { t: localTime('2026-12-30', 9, 0) };
+  const svc = makeService(db, 'user_a', clock);
+  await assert.rejects(function () { return svc.recordSubscribe(1); }, hasCode('NOT_JOINED'));
+  await svc.joinChallenge();
+
+  assert.equal((await svc.recordSubscribe({ count: 1 })).progress.remindQuota, 1);
+  assert.equal((await svc.recordSubscribe()).progress.remindQuota, 2);
+  assert.equal((await svc.recordSubscribe({ count: 3 })).progress.remindQuota, 5);
+  for (const bad of [0, 4, 1.5, '1', null]) {
+    await assert.rejects(function () { return svc.recordSubscribe({ count: bad }); }, hasCode('INVALID_ARGUMENT'));
+  }
+  for (let i = 0; i < 12; i += 1) {
+    await svc.recordSubscribe({ count: 3 });
+  }
+  assert.equal((await svc.getProgress()).progress.remindQuota, 30);
+});
+
+test('身份隔离：两个用户的进度与记录互不可见、互不影响', async function () {
+  const db = createDb();
+  const clock = { t: localTime('2026-12-30', 9, 0) };
+  const a = makeService(db, 'user_a', clock);
+  const b = makeService(db, 'user_b', clock);
+
+  await a.joinChallenge();
+  const aCheck = await a.checkin();
+  assert.equal(aCheck.progress.completedDays, 1);
+
+  const bBefore = await b.getProgress();
+  assert.equal(bBefore.joined, false);
+  assert.deepEqual(bBefore.logs, []);
+
+  const bJoin = await b.joinChallenge();
+  assert.equal(bJoin.progress.completedDays, 0);
+  assert.equal(bJoin.logs.length, 0);
+  assert.deepEqual(bJoin.progress.checkinDates, []);
+
+  const bCheck = await b.checkin();
+  assert.equal(bCheck.progress.completedDays, 1);
+  assert.equal(bCheck.logs.length, 1);
+
+  const aAfter = await a.getProgress();
+  assert.equal(aAfter.progress.completedDays, 1);
+  assert.equal(aAfter.logs.length, 1);
+  assert.equal(aAfter.logs[0].date, '2026-12-30');
+
+  assert.equal(Object.keys(db._store.userProgress).length, 2);
+  assert.equal(Object.keys(db._store.workoutLogs).length, 2);
+  assert.ok(db._store.userProgress[progressDocId('user_a')]);
+  assert.ok(db._store.userProgress[progressDocId('user_b')]);
+  assert.notEqual(db._store.userProgress[progressDocId('user_a')].owner, db._store.userProgress[progressDocId('user_b')].owner);
+});
+
+test('统计与记录一致：任意操作序列后 completedDays === logs.length === checkin+makeup 去重数', async function () {
+  const db = createDb();
+  const clock = { t: localTime('2026-12-30', 9, 0) };
+  const svc = makeService(db, 'user_a', clock);
+  await svc.joinChallenge();
+
+  // 第 1 天打卡
+  let view = await svc.checkin();
+  // 第 2 天错过，第 3 天打卡，随后补第 2 天
+  clock.t = localTime('2027-01-01', 9, 0);
+  view = await svc.checkin();
+  view = await svc.makeup({ dayIndex: 2 });
+  // 重复打卡 + 重复补卡都不改变计数
+  await svc.checkin();
+  await svc.makeup({ dayIndex: 2 });
+  view = await svc.getProgress();
+
+  const p = view.progress;
+  assert.equal(p.completedDays, 3);
+  assert.equal(view.logs.length, 3);
+  assert.equal(p.checkinDates.length, 2);
+  assert.equal(p.makeupDates.length, 1);
+  assert.equal(p.completedDays, p.checkinDates.length + p.makeupDates.length);
+  assert.equal(p.currentStreak, 1);
+  assert.equal(p.bestStreak, 1);
+  const logDays = view.logs.map(function (l) { return l.dayIndex; }).sort();
+  assert.deepEqual(logDays, [1, 2, 3]);
+});
+
+test('读取与写入失败：非「文档不存在」错误统一抛 INTERNAL，不误判为不存在', async function () {
+  const notFound = new Error('database timeout');
+  const failingDb = {
+    collection: function () {
       return {
-        doc: function (id) {
-          const d = col.doc(id);
+        doc: function () {
           return {
-            get: async function () {
-              if (failReads) {
-                const e = new Error('database request:fail timeout');
-                e.errCode = -501001;
-                throw e;
-              }
-              return d.get();
-            },
-            set: d.set,
-            update: d.update,
-            remove: d.remove
+            get: async function () { throw notFound; },
+            set: async function () { throw new Error('write timeout'); }
           };
         },
-        where: function (query) {
-          return col.where(query);
+        where: function () {
+          const q = {
+            orderBy: function () { return q; },
+            limit: function () { return q; },
+            get: async function () { throw notFound; }
+          };
+          return q;
         }
       };
     }
   };
-  const svcFlaky = makeService(flakyDb, 'openid_A');
+  const clock = { t: localTime('2026-12-30', 9, 0) };
+  const svc = createChallengeService({ db: failingDb, openid: 'user_a', now: function () { return clock.t; } });
+  await assert.rejects(function () { return svc.getProgress(); }, hasCode('INTERNAL'));
 
-  // 保存时读失败：报错而不是整条 set 覆盖已有记录（幂等保护不被绕过）
-  await assert.rejects(svcFlaky.saveWorkout(samplePayload('client_read_fail_1', {
-    exercises: [{ name: '硬拉', sets: [{ kg: 999, reps: 9, done: true }] }]
-  })), { code: 'INTERNAL' });
-  assert.equal(rawDb._store.workouts[saved.workout.id].volume, 1080);
-  assert.equal(rawDb._store.workouts[saved.workout.id].exercises[0].name, '杠铃深蹲');
+  // 集合不存在错误不应被当作「文档不存在」吞掉
+  const collErr = new Error('collection not exists');
+  const collDb = {
+    collection: function () {
+      return {
+        doc: function () {
+          return {
+            get: async function () { throw collErr; },
+            set: async function () { throw collErr; }
+          };
+        },
+        where: function () {
+          const q = { orderBy: function () { return q; }, limit: function () { return q; }, get: async function () { throw collErr; } };
+          return q;
+        }
+      };
+    }
+  };
+  const svc2 = createChallengeService({ db: collDb, openid: 'user_a', now: function () { return clock.t; } });
+  await assert.rejects(function () { return svc2.getProgress(); }, hasCode('INTERNAL'));
 
-  // 查看 / 更新 / 删除：读失败是服务异常，不应误报 NOT_FOUND
-  await assert.rejects(svcFlaky.getWorkout(saved.workout.id), { code: 'INTERNAL' });
-  await assert.rejects(svcFlaky.updateWorkout({
-    id: saved.workout.id,
-    exercises: [{ name: '硬拉', sets: [{ kg: 80, reps: 5, done: true }] }]
-  }), { code: 'INTERNAL' });
-  await assert.rejects(svcFlaky.deleteWorkout({ id: saved.workout.id }), { code: 'INTERNAL' });
-  assert.equal(rawDb._store.workouts[saved.workout.id].volume, 1080);
-
-  // 资料：读失败不能用默认值 + 补丁覆盖已有资料
-  const created = await svc.updateProfile({ goal: '减脂', restSec: 120 });
-  await assert.rejects(svcFlaky.updateProfile({ goal: '增肌' }), { code: 'INTERNAL' });
-  assert.equal(rawDb._store.users.openid_A.goal, '减脂');
-  assert.equal(rawDb._store.users.openid_A.restSec, 120);
-  assert.ok(created.profile);
-
-  // 读取恢复后同一 clientId 重试：命中已有记录，duplicate 且不覆盖
-  failReads = false;
-  const retry = await svcFlaky.saveWorkout(samplePayload('client_read_fail_1', {
-    exercises: [{ name: '硬拉', sets: [{ kg: 999, reps: 9, done: true }] }]
-  }));
-  assert.equal(retry.duplicate, true);
-  assert.equal(retry.workout.volume, 1080);
-  assert.equal(retry.workout.exercises[0].name, '杠铃深蹲');
-
-  // 真正不存在（errCode -1 / document not exists）仍按 null 处理
-  await assert.rejects(svcFlaky.getWorkout('w_openid_A_missing_doc'), { code: 'NOT_FOUND' });
-  assert.deepEqual(await svcFlaky.getProfile(), { profile: created.profile });
-});
-
-test('getDoc：集合不存在等错误不被误判为文档不存在', async function () {
-  const brokenDb = {
+  // 写入失败：progress 读为不存在（document not exists）但 set 失败 → INTERNAL，且不留下脏数据
+  const setFailDb = {
     collection: function () {
       return {
         doc: function () {
           return {
             get: async function () {
-              const e = new Error('document.get:fail -502005 database collection not exists');
-              e.errCode = -502005;
+              const e = new Error('document not exists');
+              e.errCode = -1;
               throw e;
             },
-            set: async function () {
-              throw new Error('set 不应被调用');
-            }
+            set: async function () { throw new Error('write timeout'); }
           };
+        },
+        where: function () {
+          const q = { orderBy: function () { return q; }, limit: function () { return q; }, get: async function () { return { data: [] }; } };
+          return q;
         }
       };
     }
   };
-  const svc = makeService(brokenDb, 'openid_A');
-  await assert.rejects(svc.saveWorkout(samplePayload('client_col_missing')), { code: 'INTERNAL' });
+  const svc3 = createChallengeService({ db: setFailDb, openid: 'user_a', now: function () { return clock.t; } });
+  await assert.rejects(function () { return svc3.joinChallenge(); }, hasCode('INTERNAL'));
+});
+
+test('handleAction：动作分发与未知动作错误', async function () {
+  const db = createDb();
+  const clock = { t: localTime('2026-12-30', 9, 0) };
+  const svc = makeService(db, 'user_a', clock);
+
+  const before = await svc.handleAction({ action: 'getProgress' });
+  assert.equal(before.joined, false);
+  const joined = await svc.handleAction({ action: 'joinChallenge' });
+  assert.equal(joined.joined, true);
+  const checked = await svc.handleAction({ action: 'checkin', payload: {} });
+  assert.equal(checked.progress.completedDays, 1);
+  const cfg = await svc.handleAction({ action: 'getChallenge' });
+  assert.equal(cfg.days.length, 7);
+  await assert.rejects(function () { return svc.handleAction({ action: 'notExist' }); }, hasCode('UNKNOWN_ACTION'));
 });

@@ -1,9 +1,9 @@
 # 开发与运行说明（Setup）
 
-本文件说明工程结构、本地校验与测试命令、微信开发者工具与云开发配置方法、云函数接口与数据模型，以及第一版的设计偏差、已知问题和真机待验证清单。
+本文件说明 Issue #4「7天·动起来」工程的目录结构、本地校验、微信开发者工具与云开发配置、订阅消息与定时提醒配置，以及真机验证清单。口径见 [challenge.md](challenge.md)。
 
-- 技术栈：微信原生小程序（WXML / WXSS / JS，自定义 tabBar）+ 微信云开发（云函数 `workoutService` + 云数据库 `users` / `workouts`）。
-- 不包含正式发布、付费服务开通、真实用户数据或任何密钥；示例数据与测试数据均为虚构。
+- 技术栈：微信原生小程序（WXML / WXSS / JS）+ 微信云开发（云函数 `challengeService`、`reminderService` + 云数据库 4 集合）。
+- 不包含正式发布、付费服务开通、真实用户数据或任何密钥；示例与测试数据均为虚构。
 
 ## 1. 目录结构
 
@@ -12,220 +12,143 @@ codex/
 ├── project.config.json           # 开发者工具配置（miniprogramRoot / cloudfunctionRoot / 占位 appid）
 ├── package.json                  # 仅本地校验与测试脚本，无第三方依赖
 ├── .gitignore                    # 忽略 project.private.config.json、node_modules 等
-├── miniprogram/                  # 小程序端
-│   ├── app.{js,json,wxss}        # 全局逻辑 / 路由与 tabBar / 设计令牌与通用样式
+├── miniprogram/                  # 小程序端（4 页面，无 tabBar）
+│   ├── app.{js,json,wxss}        # 云开发初始化 / 4 页路由 / 设计令牌（暖橙+活力蓝+白底）
 │   ├── sitemap.json
-│   ├── custom-tab-bar/           # 自定义底部 tab 栏（5 项，记录 tab 带草稿红点）
-│   ├── components/
-│   │   ├── confirm-dialog/       # 二次确认弹窗（可选输入指定文字才可确认）
-│   │   ├── info-sheet/           # 底部说明抽屉（动作说明 + 安全提醒行）
-│   │   └── option-sheet/         # 单选 / 多选底部抽屉（个人中心设置）
 │   ├── pages/
-│   │   ├── onboarding/           # 首次引导：数据用途说明 + 目标选择
-│   │   ├── home/                 # 首页：今日安排、本周打卡、近期记录
-│   │   ├── plan/                 # 训练计划：目标筛选、计划卡、动作清单
-│   │   ├── record/               # 训练记录：组输入、勾选、组间休息、草稿、保存
-│   │   ├── stats/                # 进度统计：概览三格、趋势柱状图、历史列表
-│   │   ├── history-detail/       # 历史详情：只读查看、编辑、删除
-│   │   └── me/                   # 个人中心：目标/器械/休息时长/当前计划、数据管理
+│   │   ├── home/                 # 挑战首页：规则/加入、双指标、7 天点亮进度、今日任务、提醒入口与兜底提示
+│   │   ├── training/             # 每日训练页：动作清单、完成今日打卡、补卡确认
+│   │   ├── progress/             # 进度页：双指标、7 天完成情况、打卡记录
+│   │   └── complete/             # 完成页：挑战结果、重新开始挑战
 │   └── utils/
-│       ├── config.js             # cloudEnvId（默认留空）、版本号
+│       ├── config.js             # cloudEnvId（留空）、subscribeTemplateId（留空）、版本号
 │       ├── cloud.js              # wx.cloud.init 与 callFunction 封装（返回 {data,error} 不 reject）
 │       ├── api.js                # 云函数动作封装
-│       ├── format.js             # 千分位、日期、时钟、休息倒计时等格式化
-│       ├── stats.js              # 训练量汇总、本周概览、趋势桶、历史行
-│       ├── plans.js              # 预设目标/器械/休息时长与 4 个预设计划
-│       ├── draft.js              # 本地草稿读写、clientId 生成、按目标组数建草稿
-│       ├── input.js              # 重量/次数输入清洗（记录页与历史详情编辑共用）
-│       └── tabbar.js             # 自定义 tabBar 选中项与红点同步
+│       ├── subscribe.js          # 一次性订阅授权封装（同步调用栈）
+│       └── format.js             # 日期、时间、状态文案格式化
 ├── cloudfunctions/
-│   └── workoutService/
-│       ├── index.js              # 云函数入口：cloud.init + getWXContext().OPENID + 统一 {ok,data|error}
-│       ├── service.js            # 业务与数据访问（身份隔离、幂等保存、汇总重算）
-│       ├── lib/validate.js       # 输入校验与清洗（不依赖 wx-server-sdk，可单独单测）
+│   ├── challengeService/         # 核心云函数
+│   │   ├── index.js              # cloud.init + getWXContext().OPENID + 统一 {ok,data|error}
+│   │   ├── service.js            # 挑战进度、打卡、补卡、重开、订阅额度（身份隔离、幂等）
+│   │   ├── lib/date.js           # UTC+8 日期工具
+│   │   ├── lib/progress.js       # 双指标与 7 天状态（纯函数）
+│   │   ├── lib/content.js        # 挑战只读配置默认内容（7 天课表）
+│   │   └── package.json          # 依赖 wx-server-sdk
+│   └── reminderService/          # 定时提醒云函数
+│       ├── index.js              # 定时触发入口 + cloud.openapi.subscribeMessage.send
+│       ├── service.js            # 18:00 预告 / 21:00 催办逻辑（配额、幂等、静默失败）
+│       ├── lib/date.js           # UTC+8 日期工具（云函数独立部署，不能跨目录引用）
+│       ├── config.json           # 定时触发器：0 0 18,21 * * * *
 │       └── package.json          # 依赖 wx-server-sdk
 ├── database/
-│   └── collections.json          # 集合、字段、安全规则（客户端直连全拒绝）与索引说明
+│   ├── collections.json          # 4 集合字段、安全规则（客户端直写拒绝）与索引
+│   └── seeds/
+│       ├── challenges.json       # 挑战配置种子（1 条）
+│       └── challengeDays.json    # 7 天内容种子（7 条）
 ├── scripts/
-│   └── check-project.js          # 静态检查（JSON、页面文件、组件引用、WXML 标签/事件、JS 语法、敏感信息）
-├── tests/                        # node:test 单元与页面逻辑测试（含 mock 云数据库与小程序 Page 支架）
+│   └── check-project.js          # 静态检查（JSON、页面文件、WXML 标签/事件、JS 语法、云函数与集合配置、敏感信息）
+├── tests/                        # node:test 单元与页面逻辑测试（含 mock 云数据库、页面支架、fixtures）
 └── docs/
+    ├── challenge.md              # Issue #4 口径与实现对照
     ├── setup.md                  # 本文件
-    ├── testing.md                # 测试记录、验收场景对照与真机待验证清单
-    ├── product.md / muse.md / workbuddy.md / collaboration.md
+    ├── testing.md                # 测试记录与未验证清单
+    └── product.md / muse.md / workbuddy.md / collaboration.md  # 早期五页方案规划与协作文档（历史）
 ```
 
 ## 2. 本地校验与测试命令
 
-要求 Node.js ≥ 18（本次在 Node **v22.23.4**、npm 10.9.9 上执行）。测试使用 Node 内置 `node:test`，**无需 `npm install`**（根 `package.json` 无依赖）。
+要求 Node.js ≥ 18（本次在 Node v22.22.3、npm 12.2.1 上执行）。测试使用 Node 内置 `node:test`，**无需 `npm install`**（根 `package.json` 无依赖）。
 
 ```bash
-npm run check     # 工程静态检查（等价于 node scripts/check-project.js）
-npm test          # 单元与页面逻辑测试（等价于 node --test "tests/*.test.js"）
-npm run verify    # 先静态检查，再跑全部测试
+npm run check      # 静态检查
+npm test           # 全部自动化测试
+npm run verify     # 静态检查 + 全部测试
 ```
 
-注意：`tests/` 目录直接传给 `node --test` 在 Windows + Node 22 下会被当作模块解析而失败，因此脚本使用带引号的通配符 `"tests/*.test.js"`。
+预期输出见 [testing.md](testing.md)。
 
-本次实际执行的命令与结果见 [测试记录](testing.md)。当前环境**未安装微信开发者工具**，因此未执行开发者工具编译、模拟器和真机运行，测试结论仅代表 Node 环境下的逻辑与静态检查结果。
+## 3. 微信开发者工具与小程序配置
 
-## 3. 在微信开发者工具中打开
+1. 使用微信开发者工具「导入项目」，目录选择仓库根目录（`project.config.json` 已指定 `miniprogramRoot: miniprogram/`、`cloudfunctionRoot: cloudfunctions/`）。
+2. `project.config.json` 中 `appid` 当前为 `touristappid` 占位，正式调试请替换为自己的小程序 AppID（不要把私有配置提交到仓库）。
+3. 在开发者工具中开通云开发并创建环境。
+4. 在 `miniprogram/utils/config.js` 填入 `cloudEnvId`（留空时使用开发者工具当前环境）与 `subscribeTemplateId`（见 §6）。
 
-1. 安装微信开发者工具（稳定版），选择「导入项目」，目录选本仓库根目录（含 `project.config.json`）。
-2. `project.config.json` 中 `appid` 目前是占位值 `touristappid`。游客模式可看界面，但**云开发需要真实 AppID 或测试号**：导入时使用自己的小程序 AppID / 测试号，或把 `project.config.json` 的 `appid` 改为自己的 AppID（不要提交 `project.private.config.json`）。
-3. 打开后工具会按 `miniprogramRoot: "miniprogram/"` 与 `cloudfunctionRoot: "cloudfunctions/"` 识别小程序与云函数根目录。
-4. 若工具栏「云开发」不可用，先确认 AppID 不是游客模式。
+## 4. 云开发数据库配置
 
-## 4. 云开发配置步骤
+按 `database/collections.json` 在云开发控制台创建以下 4 个集合，并设置权限：
 
-### 4.1 创建云环境并填写环境 ID
-
-1. 在开发者工具点「云开发」→ 开通 → 新建环境（记下环境 ID）。
-2. 编辑 `miniprogram/utils/config.js`：
-
-```js
-module.exports = {
-  // 留空则使用开发者工具当前选择的云环境；多环境时填写具体环境 ID
-  cloudEnvId: '',
-  appVersion: '0.1.0'
-};
-```
-
-- 本地开发建议留空（使用开发者工具当前环境），或填写自己的环境 ID；**环境 ID 是否算私密配置按团队约定处理，仓库默认留空**。
-- `miniprogram/utils/cloud.js` 会在 `App.onLaunch` 调用 `wx.cloud.init({ traceUser: true, env? })`。
-
-### 4.2 创建集合与权限
-
-在云开发控制台 → 数据库，创建两个集合：`users`、`workouts`。然后按 `database/collections.json` 设置：
-
-| 集合 | 用途 | 自定义安全规则（read / write） |
+| 集合 | 用途 | 客户端权限（read / write） |
 | --- | --- | --- |
-| `users` | 用户资料，`_id` 即 openid | 全部拒绝：`{"read": false, "write": false}` |
-| `workouts` | 训练记录，`_id = 'w_' + openid + '_' + clientId` | 全部拒绝：`{"read": false, "write": false}` |
+| `challenges` | 挑战只读配置 | `true` / `false` |
+| `challengeDays` | 7 天内容只读配置 | `true` / `false` |
+| `userProgress` | 用户进度（`_id = u_<openid>`） | `false` / `false`（客户端直连全拒绝） |
+| `workoutLogs` | 打卡记录（`_id = w_<challengeId>_<openid>_d<dayIndex>`） | `false` / `false`（客户端直连全拒绝） |
 
-为什么全部拒绝：客户端所有读写都走云函数 `workoutService`（服务端 SDK 不受安全规则限制），身份由 `cloud.getWXContext().OPENID` 判定；拒绝客户端直连可以从数据库层防止绕过校验读取他人数据。`database/collections.json` 只是说明与版本管理用，**控制台需要手工设置**（或在 CI/CLI 中按该文件配置，本仓库不包含私有环境配置）。
+导入种子数据：控制台 → 数据库 → 对应集合 → 导入 `database/seeds/challenges.json` 到 `challenges`、`database/seeds/challengeDays.json` 到 `challengeDays`（JSON 数组格式）。未导入时 `challengeService` 会回退到 `cloudfunctions/challengeService/lib/content.js` 的内置默认内容，功能可用，但建议导入以符合「只读配置」约定。
 
-`workouts` 建议索引（`listWorkouts` 按 `owner` 过滤并按 `startedAt` 倒序）：
+索引（按 `database/collections.json` 的 `indexes` 说明创建）：
 
-- 字段：`owner` 升序 + `startedAt` 降序；索引名示例 `owner_startedAt`。
+- `challengeDays`：`challengeId` 升序 + `dayIndex` 升序。
+- `userProgress`：`status` 升序（提醒任务按 `status=active` 扫描）。
+- `workoutLogs`：`owner` 升序 + `challengeId` 升序 + `completedAt` 降序。
 
-### 4.3 部署云函数
+## 5. 云函数部署
 
-1. 在开发者工具资源管理器中右键 `cloudfunctions/workoutService` → **上传并部署：云端安装依赖**（推荐，云端安装 `wx-server-sdk`）。
-2. 若选择「所有文件」上传，需先在本机 `cloudfunctions/workoutService` 下 `npm install` 生成 `node_modules`（该目录与 `miniprogram_npm` 已在 `.gitignore` 中忽略，不提交）。
-3. 部署完成后在云开发控制台 → 云函数确认 `workoutService` 存在，再编译小程序。
+两个云函数均为普通云函数（`wx-server-sdk`），需要分别部署：
 
-### 4.4 首次运行路径
+1. **challengeService**：右键 `cloudfunctions/challengeService` → 「上传并部署：云端安装依赖」。
+2. **reminderService**：右键 `cloudfunctions/reminderService` → 「上传并部署：云端安装依赖」，然后右键该云函数 → 「上传触发器」（`config.json` 中触发器 `dailyReminder`，cron `0 0 18,21 * * * *`，时区为 UTC+8，即每天 18:00 与 21:00 各触发一次）。
+   - 定时触发器仅支持单个触发器；本方案用 1 个触发器在 18 点和 21 点各触发一次，函数内按触发小时区分预告/催办。
+   - 若使用新版云开发「云函数 V2」形态，定时触发器可能不受支持；请改用支持定时触发器的普通云函数，或在控制台按界面指引配置。
+3. **reminderService 环境变量**（云函数配置 → 环境变量）：
+   - `SUBSCRIBE_TEMPLATE_ID`：一次性订阅消息模板 ID（必填，未填时提醒逻辑静默跳过，不报错）。
+   - `MINIPROGRAM_STATE`：`developer` / `trial` / `formal`，默认 `formal`；用体验版测试时改为 `trial`（否则消息不会送达）。
+4. `wx-server-sdk` 版本：两个 `package.json` 当前声明为 `latest`，本仓库环境未安装依赖、未验证具体版本；部署时请以云开发控制台实际安装成功的版本为准，并在锁版本后回填（建议固定为实际验证版本并记录到本文件）。
+5. 云函数超时时间建议保持默认或 ≥ 20 秒（提醒函数需逐个用户发送）。
 
-1. 编译后进入首页 `onShow` 调 `getProfile`：`profile` 为空或 `onboarded !== true` 时 `wx.reLaunch` 到 `pages/onboarding/onboarding`。
-2. 首次引导：说明数据用途 → 选择训练目标 → `updateProfile({goal, onboarded:true})` → 进入「计划」页。
-3. 计划页选一个预设计划「使用此计划」→ `updateProfile({currentPlanId})` → 首页今日安排同步。
-4. 首页「开始训练」生成草稿（`wx.setStorageSync('training_draft_v1', draft)`）并跳到「记录」页。
-5. 记录页填写重量/次数并勾选完成（至少 1 组）→「保存训练」→ `saveWorkout` → 清草稿、toast「已保存，统计已更新」、跳「统计」页。
+## 6. 订阅消息（提醒尽力而为）
 
-## 5. 云函数接口（workoutService）
+1. 在微信公众平台（mp.weixin.qq.com）→ 功能 → 订阅消息，按小程序类目申请**一次性订阅**模板（健身/运动打卡相关场景；长期订阅仅向政务民生、医疗、交通、金融、教育等线下公共服务开放，健身类目不可用）。
+2. 记录模板 ID：
+   - 小程序端：填入 `miniprogram/utils/config.js` 的 `subscribeTemplateId`。
+   - 云函数端：填入 `reminderService` 环境变量 `SUBSCRIBE_TEMPLATE_ID`。
+3. 模板字段映射：`reminderService/service.js` 的 `buildMessage` 默认使用三个字段
+   - `thing1`：7天·动起来
+   - `thing2`：预告为「第X天训练已就绪」，催办为「今天还没打卡哦」
+   - `time3`：18:00 / 21:00
 
-调用方式：`wx.cloud.callFunction({ name: 'workoutService', data: { action, payload } })`。
+   若申请到的模板字段名不同（如 `thing2`/`time3` 改为其他 key），请同步修改 `buildMessage` 的字段名与内容格式（`thing` 类型一般限制 20 字以内）。
+4. 交互中续订：小程序在用户点击「开启每日提醒」（首页）或「完成今日打卡」（每日训练页）时，在点击事件的**同步调用栈**中调用 `wx.requestSubscribeMessage`；授权成功后调用 `recordSubscribe` 给 `remindQuota + 1`。微信侧一次性订阅是「授权一次可发一条」，本仓库的 `remindQuota` 只是尽力而为的本地额度估算，不代表微信侧精确余额。
+5. 规则限制：不允许诱导或强制用户勾选「总是保持以上选择」；提醒不可保证必达，额度耗尽时提醒函数静默跳过，页面通过 `remindFallback` 显示兜底提示，引导用户手动打卡或续订。
 
-请求：`event = { action: string, payload?: object }`；响应：`{ ok: true, data: {...} }` 或 `{ ok: false, error: { code, message } }`。错误码：`INVALID_ARGUMENT`（输入不合法）、`NOT_FOUND`（记录不存在或非本人）、`UNAUTHENTICATED`（未取得微信身份，非客户端可伪造）、`UNKNOWN_ACTION`、`INTERNAL`。
+## 7. 页面与交互
 
-| action | payload | data | 说明 |
-| --- | --- | --- | --- |
-| `getProfile` | 无 | `{ profile }`（未建资料为 `null`） | 读 `users/{openid}` |
-| `updateProfile` | `{ goal?, gear?, restSec?, currentPlanId?, onboarded? }` 至少一项 | `{ profile }` | 首次写入合并默认值；`gear` 去重且非空 |
-| `listWorkouts` | 无 | `{ workouts: [...] }` | 仅本人记录，`startedAt` 倒序，最多 200 条 |
-| `getWorkout` | `{ id }` | `{ workout }` | 校验 `doc.owner === openid` |
-| `saveWorkout` | `{ clientId, planId, planName, startedAt, endedAt?, exercises }` | `{ workout, duplicate }` | 确定 `_id` 幂等；已完成组至少 1 组 |
-| `updateWorkout` | `{ id, exercises }` | `{ workout }` | 重算 `doneSets / setCount / volume`，至少保留 1 组已完成 |
-| `deleteWorkout` | `{ id }` | `{ id }` | 校验归属后删除 |
-| `deleteAllWorkouts` | 无 | `{ removed }` | 仅删除本人全部记录 |
-
-### 数据模型
-
-- `users`：`_id`/`owner` = openid；`goal` ∈ {增肌, 减脂, 基础体能}；`gear` ⊆ {健身房, 哑铃, 自重} 且非空；`restSec` ∈ {60, 90, 120}（默认 90）；`currentPlanId`（默认 `null`）；`onboarded`（默认 `false`）；`createdAt`、`updatedAt`。
-- `workouts`：`_id = 'w_' + openid + '_' + clientId`；`owner`（服务端从 `OPENID` 写入）；`clientId`（`^[A-Za-z0-9_-]{8,64}$`）；`planId`、`planName`；`startedAt`（≥ 2020-01-01 且 ≤ now+24h）、`endedAt`（默认 now，≥ startedAt 且 ≤ now+5min）；`durationMin` = 1–600（四舍五入分钟，夹紧）；`exercises` = `[{name, target, tip, sets: [{kg, reps, done}]}]`（最多 30 动作、每动作 30 组；`kg` 0–2000，保留 2 位小数；`reps` 0–500 整数；`done` 为真时必须有 `kg` 且 `reps ≥ 1`；全空且未完成的组被丢弃）；`doneSets`、`setCount`、`volume`（训练量 = Σ 已完成组的 `kg × reps`，四舍五入到整数，自重 0 kg 计组数不增训练量）；`createdAt`、`updatedAt`。
-- 幂等：同一用户同一 `clientId` 重复提交落到同一文档，已存在时返回 `duplicate: true` 与原记录，不覆盖、不新增。重试使用同一 `clientId`（草稿中持久化）。
-
-## 6. 页面与状态清单
-
-| 页面 | 路径 | 状态与交互 |
+| 页面 | 路径 | 内容 |
 | --- | --- | --- |
-| 首次引导 onboarding | `pages/onboarding/onboarding` | step1 三条数据用途说明 + 安全提示；step2 目标单选 → `onboarded:true` → 计划页；已引导直接回首页 |
-| 首页 home | `pages/home/home` | 加载骨架 / 错误重试 / 就绪；今日安排卡（无计划空状态「选择计划」；有草稿「训练进行中 + 继续训练 + 放弃本次训练」二次确认；有计划「开始训练」）；本周 7 日打卡条；近期记录 3 条可点进详情 |
-| 训练计划 plan | `pages/plan/plan` | 加载骨架 / 错误重试；目标 chips 筛选；计划卡（当前计划 2rpx 荧光绿描边 + 「当前计划」标签）；展开动作清单 → 说明抽屉（带安全提醒）；「使用此计划」确认弹窗说明历史保留；首次/计划页安全提示文案 |
-| 训练记录 record | `pages/record/record` | 空状态「暂无进行中的训练」+ 回首页；草稿恢复条（「已恢复上次未保存的记录」+「放弃草稿」二次确认）；标题 + 已用时长；动作卡（重量/次数输入、输入聚焦时 2rpx 荧光绿描边、完成勾选、组间休息倒计时条 + 跳过、+ 加一组、删除本动作二次确认）；底部常驻汇总与保存按钮（保存中禁用「保存中…」、0 组轻提示、保存失败行内重试条、同 clientId 幂等）；「结束」确认后存草稿回首页 |
-| 进度统计 stats | `pages/stats/stats` | 加载骨架 / 错误重试；整页空状态「还没有训练记录」；概览三格；近 7 天 / 近 30 天 chips；柱状图 + 文字摘要；所选范围无数据时图表区局部空状态；历史列表可点进详情；返回满 200 条时提示「仅显示最近 200 条记录」；连续 onShow 只采纳最后一次请求结果 |
-| 历史详情 history-detail | `pages/history-detail/history-detail` | 加载骨架 / 缺失态 / 错误重试；只读组列表与训练量；编辑记录（组 kg/reps 输入，与记录页共用即时清洗与聚焦描边 → `updateWorkout` → 刷新展示）；删除记录二次确认（弹窗含对象与后果）→ 返回统计页 |
-| 个人中心 me | `pages/me/me` | 加载骨架 / 错误重试；目标、器械条件（多选至少一项）、默认休息时长、当前计划设置并持久化（`updateProfile`）；导出数据置灰「即将推出」；删除全部记录双重确认（弹窗 + 输入「删除」）；数据用途说明抽屉；版本号 |
+| 挑战首页 | `pages/home/home` | 未加入：规则说明 + 「立即加入挑战」；已加入：双指标（累计完成/连续打卡）、7 天点亮进度、今日任务、提醒状态与兜底提示、「开始今日训练 / 查看今日训练 / 查看挑战结果」、「开启每日提醒」、「查看挑战进度」 |
+| 每日训练页 | `pages/training/training?dayIndex=N` | 当天动作清单（组数×次数/秒数、动作提示）、今日打卡、漏签日补卡（二次确认，提示「补卡计入累计完成天数，不计入连续天数」与剩余次数）、各状态只读展示 |
+| 进度页 | `pages/progress/progress` | 双指标、周期与补卡已用次数、7 天完成情况（点击某天进入每日训练页）、打卡记录列表（打卡/补卡标识） |
+| 完成页 | `pages/complete/complete` | 挑战达成/未完成/进行中状态、累计与连续数据、7 天点亮结果、「重新开始挑战」（二次确认后清空旧周期记录）、「返回挑战首页」 |
 
-组件与通用状态：`confirm-dialog`（危险/主按钮、可选 `requireInput` 输入校验）、`info-sheet`（拖拽条、标题、正文、固定安全提醒）、`option-sheet`（单选/多选）、自定义 tabBar（选中态 + 记录 tab 草稿红点）、骨架屏 1.2s 呼吸动画、空状态、行内错误提示、toast。
+## 8. 已知限制与设计说明
 
-### 本地草稿
+- **提醒尽力而为**：一次性订阅数量有限、发送失败或用户拒收均不影响主流程；本地额度估算与微信侧实际额度可能有偏差；未接入公众号/短信等额外触达。
+- **只读配置**：挑战内容以数据库为准，数据库为空时回退 `lib/content.js`；修改课表后无需改代码，重新 `getProgress` 即可生效。
+- **重新开始**：会清空当前周期全部 `workoutLogs`，不保留历史周期（Issue #4 未要求多周期历史）。
+- **完成判定**：累计完成达到 7 天即 `completed`（补卡计入累计）；周期结束仍不足 7 天为 `expired`。
+- **并发**：打卡/补卡使用按天唯一的 `_id` 与「重复存在即返回 duplicate」，顺序重复请求幂等；极端并发下未使用数据库事务，可能出现同一天两份相同内容的写入（结果一致，不会重复计数）。
+- **无 tabBar**：4 页面通过按钮跳转，页面入口为 `pages/home/home`。
+- **历史文档**：`docs/product.md`、`docs/muse.md`、`docs/workbuddy.md` 描述早期五页方案，本轮不适用。
 
-- 存储键：`training_draft_v1`（`wx.setStorageSync`）。
-- 结构：`{ clientId, planId, planName, startedAt, exercises: [{ name, target, tip, bodyweight, sets: [{kg, reps, done}] }] }`。
-- 读写：`miniprogram/utils/draft.js`；读取失败或字段缺失返回 `null`。只有本地草稿，不上云；保存成功后清除。
-- 进入记录页：从首页「开始训练」置 `globalData.freshDraft=true`（不显示恢复条）；其他进入方式显示恢复条；从后台回前台（`App.onShow` 置 `backgroundResume`）不误弹恢复条。
-- 组间休息：默认取 `profile.restSec`（读取失败保持 90 秒）；完成一组后开始倒计时，可跳过，结束 toast「休息结束，可以开始下一组」并轻震动（无声音）。
+## 9. 真机手工验证清单（需真实环境执行）
 
-## 7. 安全与文案
-
-- 身份：只使用 `cloud.getWXContext().OPENID`；`workoutService` 不读取客户端传入的 `owner`/`openid`/`_openid` 作为身份；所有按 `id` 的读写都校验 `doc.owner === openid`，否则返回 `NOT_FOUND`。
-- 读取错误区分（review P1-2）：`getDoc` 仅在云数据库明确返回「文档不存在」时当作 `null`；超时、网络、集合不存在等其他读取异常一律抛 `INTERNAL` 返回客户端重试，避免把读失败误判为不存在后 `set()` 覆盖已有记录/资料，或把服务故障误报为 `NOT_FOUND`。
-- 输入校验全部在云函数 `lib/validate.js` 执行；客户端校验（含 `utils/input.js` 即时字符清洗）只用于即时反馈。
-- 动作说明统一带固定安全提醒：「如出现疼痛、头晕等不适，请立即停止；本说明为一般健身提示，不构成医疗建议。」
-- 计划页与首次引导出现：「预设计划为一般健身安排，请根据自身情况调整强度；身体不适时请休息，必要时咨询专业人士。」
-- 不包含诊断、治疗、康复方案、效果保证类表述；不提交任何密钥、真实用户数据或云环境私密配置。
-
-## 8. 设计偏差、已知问题与待办
-
-**设计对齐说明（对照 `design/README.md` 与 `docs/muse.md`）**
-
-- 五页信息层级、设计令牌（颜色、字号、间距、圆角、触控区 ≥ 88rpx、主/次按钮 96rpx、tab 栏 112rpx + 安全区）、安全文案与确认弹窗「对象 + 后果」要点均按设计说明实现。
-- 新增独立页面 `history-detail` 承载 design §4.4 要求的历史详情、编辑与删除（原型未单独给出页面，按同一套令牌实现）。
-- 历史列表次信息按原型 `prototype.html` 显示「已完成组数 · 时长」（design 文档 §4.4 文字写作「动作数」，原型与实现为组数）。
-- 统计页在「有记录但所选范围无数据」时显示图表区局部空状态（design §4.4-5），概览与历史仍显示。
-- 自重动作（俯卧撑、徒手深蹲、靠墙俯卧撑、平板支撑）重量默认预填 `0` 并显示「自重」标签，可修改（design §3.4）。
-- 自定义 tabBar 图标使用字形字符（⌂ ▦ ✎ ▥ ◉）而非 PNG 资源文件（design §6 允许灵活调整图标具体图形；Muse 走查裁定有条件接受，仍需真机确认不缺字、不变形）。
-- 组间休息结束采用 toast + 轻震动，未播放声音（design §6 允许灵活调整提醒方式）。
-- 导出数据按设计「第一版可置灰标注即将推出」处理为禁用按钮，未实现导出。
-- 未实现步进器（− / + 按钮，design §3.4 列为辅助、长按连续步进为灵活项）；本次以数字键盘直接输入为主（Muse 走查裁定有条件接受，真机确认改重量是否顺手）。
-- 当前计划卡荧光绿描边：`plan.wxml` 的 `plan-card-sel` 已在 `plan.wxss` 定义 `border: 2rpx solid #9BE816`，与「当前计划」标签同时出现（review P1-1）。
-- 输入聚焦描边：记录页与历史详情编辑输入框通过 `bindfocus`/`bindblur` 维护 `focusKey`，聚焦时加 2rpx `#9BE816` 描边（review P2-1）。WXML 没有 `:focus` 伪类，也不使用未经确认的原生 `focus-class` 属性；真机需确认聚焦/失焦切换与输入法弹出时的表现。
-- 平板支撑（p4）目标文案改为「3 组 × 30 秒（次数填秒数）」，动作说明补充「次数一列填写实际支撑秒数」，避免把秒数填进「次」的语义含混（review P2-2）。
-- 统计页历史列表底部：当云函数返回满 200 条时显示「仅显示最近 200 条记录，更早的记录暂不计入上方统计」，不再静默截断（review P2-3）。
-- 历史详情编辑输入复用 `utils/input.js` 与记录页同一套即时字符清洗，并对非 `kg`/`reps` 字段忽略输入（review P2-4）。
-- 统计页加载增加请求序号：连续 `onShow`（如历史详情删改后返回）时只采纳最后一次请求结果，避免旧响应覆盖新数据。
-- 趋势图 0 值柱保留 `stats.wxss` `.bar-col` 的 6rpx 基线高度（review P2-5）：0 值柱仍显示很短一段底座，柱顶数值仅对正值显示；是否完全贴齐基线交设计确认，若要求绝对 0 高可去掉 `.bar-col` 的 `min-height`。
-
-**已知问题 / 限制**
-
-- 当前环境无微信开发者工具与真机，**未执行编译、模拟器、真机与真实云环境联调**；相关验证见 `docs/testing.md` 的待验证清单。
-- 记录页的恢复条在「同一页面实例切走再切回」时也会显示（符合「再次进入时出现草稿恢复条」），从后台回前台不会显示；该行为依赖 `App.onShow` 置位 `backgroundResume`。
-- 历史详情删除后延迟 400ms 返回；编辑保存失败保留编辑态并 toast 提示。
-- 统计列表一次最多取 200 条（云函数 `limit(200)`），超过后只显示最近 200 条并在列表底部提示；第一版未分页，更早记录暂不计入概览与趋势。
-- 计划页、统计页、个人中心、首次引导、记录页、首页、历史详情已有 Node 页面逻辑测试；但聚焦描边视觉效果、抽屉/弹窗动画、安全区、自定义 tabBar 字形图标等仍依赖真机走查。
-- 云函数未包含定时任务、导出、消息推送等未在范围内的能力。
-
-## 9. 真机 / 开发者工具手工验证步骤
-
-1. **首次使用与主流程**：清缓存后进入 → 首次引导 → 选目标 → 计划页选「使用此计划」→ 首页显示今日安排 → 开始训练 → 填 1 组并勾选 → 保存 → 统计页出现 1 条历史与概览数字 → 杀掉小程序重进，历史仍在。
-2. **草稿恢复**：训练中填几组后切到首页（或点「结束」）→ 首页显示「训练进行中」→ 继续训练 → 记录页数据与恢复条出现 → 放弃草稿二次确认后草稿清空、tab 红点消失。
-3. **保存失败重试**：在开发者工具将网络设为离线（或临时改错云函数名）→ 保存 → 出现「保存失败，输入已保留」重试条 → 恢复网络点重试 → 只生成一条记录（可在云数据库 `workouts` 核对）。
-4. **组间休息**：勾选一组 → 卡片顶部出现倒计时（默认 90 秒，可在「我的」改为 60/120 后回到记录页验证）；倒计时结束提示；跳过立即关闭。
-5. **历史修改与删除**：统计页点历史 → 详情 → 编辑一组重量/次数（输入非法字符应被即时剔除，聚焦有 2rpx 荧光绿描边）保存 → 展示与统计更新 → 删除记录二次确认 → 返回统计，概览与列表同步变化（快速返回时不应被旧请求覆盖）。
-6. **个人中心**：修改目标 / 器械多选（至少一项）/ 休息时长 / 当前计划 → 杀掉小程序重进设置仍在；删除全部记录需弹窗 + 输入「删除」→ 统计清零。
-7. **双用户隔离**：换另一个微信账号（或开发者工具的测试账号）打开同一云环境 → 看不到第一个账号的训练记录与资料，也无法通过接口读写他人记录（可结合 `tests/service.test.js` 的隔离用例核对逻辑）。
-8. **计划卡描边与聚焦描边**：计划页当前计划卡应显示 2rpx 荧光绿描边 + 「当前计划」标签，与普通卡边框明显不同；记录页/历史详情编辑输入框聚焦时出现 2rpx 荧光绿描边，失焦消失，输入法弹起不遮挡当前输入框。
-9. **云函数读失败保护**：可在云开发控制台临时把 `workouts` 集合权限或网络调至异常（或断开网络）后保存/查看，应提示失败并允许重试，而不是静默覆盖已有记录（逻辑证据见 `tests/service.test.js` 的 getDoc 用例）。
-
-## 10. 常见问题排查
-
-| 现象 | 可能原因与处理 |
-| --- | --- |
-| toast / 页面提示「云环境未配置，请检查 utils/config.js」 | `wx.cloud.init` 失败；确认已开通云开发且 AppID 不是游客模式，必要时在 `utils/config.js` 填写环境 ID |
-| 提示「云函数未部署，请先部署 workoutService」 | 右键 `cloudfunctions/workoutService` 上传并部署（云端安装依赖），确认云环境选中一致 |
-| `collection not exists` / 保存失败 | 未创建 `users`、`workouts` 集合；按 §4.2 创建 |
-| 所有云函数调用都报权限/网络错误 | 检查 `database/collections.json` 对应的安全规则是否已设置、云函数是否有权限访问数据库；确认没有误把客户端 `owner` 传给接口 |
-| 列表/统计加载失败 | 页面显示错误态 + 「重新加载」；检查网络与云函数日志（云开发控制台 → 云函数 → 日志） |
-| 自定义 tabBar 不显示或红点不更新 | 确认 `app.json` 中 `tabBar.custom=true`、`custom-tab-bar/` 存在，页面 `onShow` 调用了 `tabbar.syncTabBar`（静态检查会验证结构） |
+1. 开发者工具导入编译通过，首页展示「7天·动起来」与 slogan。
+2. 首次进入未加入状态，点「立即加入挑战」→ 状态变为进行中，第 1 天为今天（UTC+8），重复点击不产生第二条进度（云数据库 `userProgress` 仅 1 条 `u_<openid>`）。
+3. 进入每日训练页，完成「完成今日打卡」→ 进度页累计 1 天、连续 1 天，`workoutLogs` 新增 1 条 `isMakeup:false` 记录；重复点击提示「今天已经打过卡」，记录仍为 1 条。
+4. 次日（或修改测试数据模拟跨日）查看：昨天漏签时进入昨天页面显示补卡按钮，确认后 `makeupDates` 增加、累计 +1、连续不加且被打断。
+5. 连续补卡至 3 次后，第 4 次提示「补卡次数已用完」，无法提交。
+6. 「开启每日提醒」授权后 `remindQuota` 增加；`reminderService` 在 18:00 / 21:00 触发时收到服务通知；同一时段重复触发不重复发送；拒收/额度 0 时首页显示兜底提示且不报错。
+7. 累计 7 天后完成页显示「挑战达成」与统计；点「重新开始挑战」确认后旧记录清空并开启新周期。
+8. 两个微信账号验证：各自的进度与记录互不可见；云数据库控制台确认 `userProgress`/`workoutLogs` 客户端直连被拒绝。
+9. 超时/断网场景：加载失败显示重试按钮；打卡失败可重试且不会产生重复记录。

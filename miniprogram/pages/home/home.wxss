@@ -1,46 +1,65 @@
-.home-greeting {
-  margin: 4rpx 0 32rpx;
-}
-
-.home-plan-name {
-  margin: 16rpx 0 8rpx;
-}
-
-.home-abandon {
+.dots {
   display: flex;
-  width: 100%;
-  margin-top: 8rpx;
+  justify-content: space-between;
 }
 
-.checkin {
+.dot-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.dot {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 50%;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-top: 24rpx;
-}
-
-.day {
-  width: 48rpx;
-  height: 48rpx;
-  border-radius: 50%;
-  background-color: #1E2620;
-  color: #8A968A;
-  font-size: 24rpx;
-  line-height: 48rpx;
-  text-align: center;
-}
-
-.day-done {
-  background-color: #9BE816;
-  color: #0E1A05;
+  justify-content: center;
+  font-size: 26rpx;
   font-weight: 700;
+  color: #5B6472;
+  background-color: #F3F4F6;
+  border: 2rpx solid #E5E7EB;
 }
 
-.day-today {
-  border: 2rpx solid #9BE816;
-  line-height: 44rpx;
+.dot-done {
+  background-color: #FF6B35;
+  color: #1A1A1A;
+  border-color: #FF6B35;
 }
 
-.home-recent-title {
-  margin: 48rpx 0 16rpx;
+.dot-makeup {
+  background-color: #EBF1FF;
+  color: #003DB3;
+  border-color: #0055FF;
+  border-style: dashed;
+}
+
+.dot-today {
+  background-color: #FFFFFF;
+  color: #A63A0E;
+  border-color: #FF6B35;
+  box-shadow: 0 0 0 4rpx #FFE1D4;
+}
+
+.dot-missed {
+  background-color: #FFFFFF;
+  color: #6B7280;
+  border-color: #D1D5DB;
+}
+
+.dot-upcoming {
+  background-color: #FFFFFF;
+  color: #9CA3AF;
+  border-color: #E5E7EB;
+}
+
+.dot-label {
+  margin-top: 6rpx;
+  font-size: 24rpx;
+  line-height: 32rpx;
+  color: #5B6472;
+  text-align: center;
 }

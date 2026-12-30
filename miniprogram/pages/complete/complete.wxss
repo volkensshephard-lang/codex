@@ -1,0 +1,85 @@
+.result-hero {
+  text-align: center;
+  padding: 32rpx 0 24rpx;
+}
+
+.result-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 160rpx;
+  height: 96rpx;
+  padding: 0 32rpx;
+  margin-bottom: 24rpx;
+  border-radius: 999rpx;
+  background-color: #FFF1EB;
+  border: 2rpx solid #FF6B35;
+  color: #A63A0E;
+  font-size: 40rpx;
+  font-weight: 800;
+}
+
+.dots {
+  display: flex;
+  justify-content: space-between;
+}
+
+.dot-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.dot {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26rpx;
+  font-weight: 700;
+  color: #5B6472;
+  background-color: #F3F4F6;
+  border: 2rpx solid #E5E7EB;
+}
+
+.dot-done {
+  background-color: #FF6B35;
+  color: #1A1A1A;
+  border-color: #FF6B35;
+}
+
+.dot-makeup {
+  background-color: #EBF1FF;
+  color: #003DB3;
+  border-color: #0055FF;
+  border-style: dashed;
+}
+
+.dot-today {
+  background-color: #FFFFFF;
+  color: #A63A0E;
+  border-color: #FF6B35;
+}
+
+.dot-missed {
+  background-color: #FFFFFF;
+  color: #6B7280;
+  border-color: #D1D5DB;
+}
+
+.dot-upcoming {
+  background-color: #FFFFFF;
+  color: #9CA3AF;
+  border-color: #E5E7EB;
+}
+
+.dot-label {
+  margin-top: 6rpx;
+  font-size: 24rpx;
+  line-height: 32rpx;
+  color: #5B6472;
+  text-align: center;
+}
