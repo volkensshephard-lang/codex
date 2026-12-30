@@ -1,0 +1,82 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="skeleton-wrap">
+    <view class="skeleton-card">
+      <view class="sk-bar"></view>
+      <view class="sk-bar"></view>
+      <view class="sk-bar sk-bar-last"></view>
+    </view>
+  </view>
+
+  <view wx:elif="{{error}}" class="empty">
+    <view class="empty-title">加载失败，请重试</view>
+    <view class="empty-desc">{{error}}</view>
+    <view class="btn btn-primary btn-full" bindtap="onRetry">立即重试加载</view>
+  </view>
+
+  <view wx:elif="{{!joined}}" class="empty">
+    <view class="empty-title">还没有加入挑战</view>
+    <view class="empty-desc">先在首页加入 7 天新手挑战，再查看你的挑战进度。</view>
+    <view class="btn btn-primary btn-full" bindtap="onBack">返回挑战首页</view>
+  </view>
+
+  <block wx:else>
+    <view class="hero">
+      <view class="hero-title">挑战进度</view>
+      <view class="hero-slogan">累计完成与连续打卡双指标，补卡不计入连续天数</view>
+    </view>
+
+    <view class="card">
+      <view class="flex-between mb-16">
+        <view class="h2">双指标统计</view>
+        <view class="tag {{progress.status === 'completed' ? 'tag-orange' : 'tag-blue'}}">{{statusText}}</view>
+      </view>
+      <view class="metric-row">
+        <view class="metric">
+          <view class="metric-num num">{{progress.completedDays}}</view>
+          <view class="metric-label">累计完成天数</view>
+        </view>
+        <view class="metric">
+          <view class="metric-num metric-num-blue num">{{progress.currentStreak}}</view>
+          <view class="metric-label">当前连续天数</view>
+        </view>
+        <view class="metric">
+          <view class="metric-num num">{{progress.bestStreak}}</view>
+          <view class="metric-label">最长连续天数</view>
+        </view>
+      </view>
+      <view class="caption mt-16">周期 {{weekRangeText}} · 补卡已用 {{progress.makeupUsed}}/{{progress.makeupLimit}} 次</view>
+    </view>
+
+    <view class="card">
+      <view class="h2 mb-16">7 天完成情况</view>
+      <view wx:for="{{dayRows}}" wx:key="dayIndex" class="rowline" data-dayindex="{{item.dayIndex}}" bindtap="onDayTap">
+        <view class="flex-1">
+          <view class="body-strong">第 {{item.dayIndex}} 天 · {{item.title}}</view>
+          <view class="small mt-8">{{item.dateText}}<text wx:if="{{item.canMakeup}}"> · 可补卡</text></view>
+        </view>
+        <view class="tag {{item.state === 'done' ? 'tag-orange' : item.state === 'makeup' ? 'tag-blue' : ''}}">{{item.stateLabel}}</view>
+        <view class="textbtn">{{item.actionLabel}}</view>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="flex-between mb-16">
+        <view class="h2">打卡记录</view>
+        <view class="caption">共 {{logCount}} 条</view>
+      </view>
+      <view wx:if="{{logCount === 0}}" class="empty">
+        <view class="empty-desc">还没有打卡记录，完成今天的训练点亮第一天吧。</view>
+      </view>
+      <view wx:for="{{logs}}" wx:key="key" class="rowline">
+        <view class="flex-1">
+          <view class="body-strong">第 {{item.dayIndex}} 天 · {{item.dateText}}</view>
+          <view class="small mt-8">{{item.completedAtText}}</view>
+        </view>
+        <view class="tag {{item.isMakeup ? 'tag-blue' : 'tag-orange'}}">{{item.typeLabel}}</view>
+      </view>
+    </view>
+
+    <view class="btn btn-primary btn-full" bindtap="onPrimary">{{primaryLabel}}</view>
+    <view class="btn btn-ghost btn-full btn-stack" bindtap="onBack">返回挑战首页</view>
+  </block>
+</view>

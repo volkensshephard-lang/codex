@@ -1,0 +1,10 @@
+[
+  {
+    "_id": "c_7day_newbie",
+    "title": "7天·动起来",
+    "slogan": "每天动一点，七天点亮运动新习惯",
+    "days": 7,
+    "makeupLimit": 3,
+    "safety": "量力而行，如有不适请立即停止。"
+  }
+]

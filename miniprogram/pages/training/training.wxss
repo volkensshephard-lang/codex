@@ -1,0 +1,14 @@
+.ex-row {
+  padding: 24rpx 0;
+  border-bottom: 1rpx solid #E5E7EB;
+}
+
+.ex-row:last-child {
+  border-bottom: none;
+}
+
+.ex-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}

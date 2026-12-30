@@ -1,0 +1,117 @@
+{
+  "note": "微信云开发数据库集合与权限配置说明（Issue #4 定稿口径：Challenge / ChallengeDay / UserProgress / WorkoutLog）。challenges、challengeDays 为只读配置（客户端可读、不可写）；userProgress、workoutLogs 的客户端直连读写一律拒绝，全部经由云函数 challengeService（服务端 SDK 不受安全规则限制）读写，身份隔离由云函数使用 cloud.getWXContext().OPENID 判定。请按本文件在云开发控制台手工创建集合、设置权限与索引，并导入 database/seeds/ 下的种子数据；不要把任何云环境私密配置提交到仓库。",
+  "collections": [
+    {
+      "name": "challenges",
+      "description": "挑战配置（只读）：每个挑战一条，种子数据见 database/seeds/challenges.json",
+      "fields": {
+        "_id": "挑战标识，默认 c_7day_newbie",
+        "title": "挑战名称：7天·动起来",
+        "slogan": "每天动一点，七天点亮运动新习惯",
+        "days": "挑战天数：7",
+        "makeupLimit": "每周期补卡上限：3",
+        "safety": "安全提示文案"
+      },
+      "securityRule": {
+        "read": true,
+        "write": false
+      },
+      "indexes": []
+    },
+    {
+      "name": "challengeDays",
+      "description": "挑战每日内容（只读）：每个挑战 7 条，种子数据见 database/seeds/challengeDays.json",
+      "fields": {
+        "_id": "c_7day_newbie_d1 … d7",
+        "challengeId": "所属挑战标识",
+        "dayIndex": "第几天：1–7",
+        "title": "当日主题",
+        "focus": "训练重点",
+        "durationMin": "预计时长（分钟）",
+        "tip": "当日小贴士",
+        "exercises": "动作数组：{name, sets, reps, tip}"
+      },
+      "securityRule": {
+        "read": true,
+        "write": false
+      },
+      "indexes": [
+        {
+          "name": "challengeId_dayIndex",
+          "fields": [
+            { "field": "challengeId", "order": "asc" },
+            { "field": "dayIndex", "order": "asc" }
+          ],
+          "purpose": "按挑战读取 7 天内容并按 dayIndex 排序"
+        }
+      ]
+    },
+    {
+      "name": "userProgress",
+      "description": "用户挑战进度：每个微信用户一条，_id = 'u_' + openid；仅云函数可写，客户端直连读写拒绝",
+      "fields": {
+        "_id": "u_<openid>",
+        "owner": "openid（云函数从登录上下文写入，不读取客户端传入值）",
+        "challengeId": "挑战标识",
+        "cycleSeq": "周期序号：首次加入 0，每次重开 +1",
+        "cycleId": "周期标识：c_<startDate>_s<cycleSeq>，用于隔离不同周期的打卡日志",
+        "startedAt": "加入开赛时间戳（毫秒）",
+        "startDate": "开赛日（UTC+8，YYYY-MM-DD）",
+        "endDate": "结束日（startDate + 6 天）",
+        "checkinDates": "真实打卡日期数组（YYYY-MM-DD，UTC+8）",
+        "makeupDates": "补卡日期数组（YYYY-MM-DD，UTC+8），最多 3 条",
+        "status": "active | completed | expired（服务端惰性刷新）",
+        "remindQuota": "客户端在交互中成功授权订阅后累计的剩余提醒额度",
+        "lastPreviewDate": "最近一次 18:00 预告发送日期（幂等标记）",
+        "lastUrgeDate": "最近一次 21:00 催办发送日期（幂等标记）",
+        "remindLastError": "最近一次发送失败记录（可选）",
+        "createdAt": "创建时间戳（毫秒）",
+        "updatedAt": "更新时间戳（毫秒）"
+      },
+      "securityRule": {
+        "read": false,
+        "write": false
+      },
+      "indexes": [
+        {
+          "name": "status",
+          "fields": [
+            { "field": "status", "order": "asc" }
+          ],
+          "purpose": "reminderService 按 status=active 扫描待提醒用户"
+        }
+      ]
+    },
+    {
+      "name": "workoutLogs",
+      "description": "打卡记录：_id = 'w_' + challengeId + '_' + cycleId + '_' + openid + '_d' + dayIndex，按周期+天唯一（重开不冲突，重复打卡/重复补卡幂等）；仅云函数可写，客户端直连读写拒绝",
+      "fields": {
+        "_id": "w_<challengeId>_<cycleId>_<openid>_d<dayIndex>",
+        "owner": "openid（服务端写入）",
+        "challengeId": "挑战标识",
+        "cycleId": "所属周期标识（与 userProgress.cycleId 一致）",
+        "dayIndex": "第几天：1–7",
+        "date": "该天对应的 UTC+8 日期（YYYY-MM-DD）",
+        "isMakeup": "是否补卡（布尔）：false=真实打卡，true=补卡",
+        "completedAt": "完成时间戳（毫秒）",
+        "createdAt": "创建时间戳（毫秒）"
+      },
+      "securityRule": {
+        "read": false,
+        "write": false
+      },
+      "indexes": [
+        {
+          "name": "owner_challenge_cycle_completedAt",
+          "fields": [
+            { "field": "owner", "order": "asc" },
+            { "field": "challengeId", "order": "asc" },
+            { "field": "cycleId", "order": "asc" },
+            { "field": "completedAt", "order": "desc" }
+          ],
+          "purpose": "按用户与当前周期读取打卡记录并按完成时间倒序"
+        }
+      ]
+    }
+  ]
+}
